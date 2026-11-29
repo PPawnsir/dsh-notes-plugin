@@ -1,0 +1,239 @@
+{
+  "schemaVersion": 1,
+  "generatedBy": "scripts/vendor-embedder.cjs",
+  "lockfile": "package-lock.json",
+  "runtime": {
+    "transformers": "node_modules/@huggingface/transformers/dist/transformers.web.js",
+    "ort": "node_modules/onnxruntime-web/dist/ort.node.min.mjs",
+    "wasmDirectory": "node_modules/onnxruntime-web/dist/",
+    "wasmModule": "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs",
+    "wasmBinary": "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm"
+  },
+  "packages": [
+    {
+      "name": "@huggingface/transformers",
+      "version": "3.8.1",
+      "license": "Apache-2.0",
+      "source": "package-lock.json#node_modules/@huggingface/transformers",
+      "resolved": "https://registry.npmmirror.com/@huggingface/transformers/-/transformers-3.8.1.tgz",
+      "integrity": "sha512-tsTk4zVjImqdqjS8/AOZg2yNLd1z9S5v+7oUPpXaasDRwEDhB+xnglK1k5cad26lL5/ZIaeREgWWy0bs9y9pPA==",
+      "licenseFile": "node_modules/@huggingface/transformers/LICENSE"
+    },
+    {
+      "name": "onnxruntime-web",
+      "version": "1.22.0-dev.20250409-89f8206ba4",
+      "license": "MIT",
+      "source": "package-lock.json#node_modules/onnxruntime-web",
+      "resolved": "https://registry.npmmirror.com/onnxruntime-web/-/onnxruntime-web-1.22.0-dev.20250409-89f8206ba4.tgz",
+      "integrity": "sha512-0uS76OPgH0hWCPrFKlL8kYVV7ckM7t/36HfbgoFw6Nd0CZVVbQC4PkrR8mBX8LtNUFZO25IQBqV2Hx2ho3FlbQ==",
+      "licenseFile": "node_modules/onnxruntime-web/LICENSE"
+    },
+    {
+      "name": "onnxruntime-common",
+      "version": "1.22.0-dev.20250409-89f8206ba4",
+      "license": "MIT",
+      "source": "package-lock.json#node_modules/onnxruntime-common",
+      "resolved": "https://registry.npmmirror.com/onnxruntime-common/-/onnxruntime-common-1.22.0-dev.20250409-89f8206ba4.tgz",
+      "integrity": "sha512-vDJMkfCfb0b1A836rgHj+ORuZf4B4+cc2bASQtpeoJLueuFc5DuYwjIZUBrSvx/fO5IrLjLz+oTrB3pcGlhovQ==",
+      "licenseFile": "node_modules/onnxruntime-common/LICENSE"
+    }
+  ],
+  "fileCount": 32,
+  "totalBytes": 13036445,
+  "files": [
+    {
+      "path": "node_modules/@huggingface/transformers/dist/transformers.web.js",
+      "source": "node_modules/@huggingface/transformers/dist/transformers.web.js",
+      "bytes": 1777240,
+      "sha256": "1b41438d839ca3ea1346031472edee8cb3eefbf0bad48945f969559e2eb03394"
+    },
+    {
+      "path": "node_modules/@huggingface/transformers/LICENSE",
+      "source": "node_modules/@huggingface/transformers/LICENSE",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "node_modules/@huggingface/transformers/package.json",
+      "source": "node_modules/@huggingface/transformers/package.json",
+      "bytes": 2694,
+      "sha256": "00c02ca357bf03c801f33c9a431c0169b99c1de1e14f2134cabc902cce53d4f3"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/backend-impl.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/backend-impl.js",
+      "bytes": 5339,
+      "sha256": "97dd81b055a06f61120f09468fe59f046a9262b7b87bf5d05bceb085bf4f5558"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/backend.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/backend.js",
+      "bytes": 184,
+      "sha256": "017ce2ec9dc2021ebc1ef2c4f04e1bc74276c65921b0297e7ed8cc16e640495b"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/env-impl.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/env-impl.js",
+      "bytes": 848,
+      "sha256": "0da4c562a49fe147e19320a64cbb456184eb0e6242b1fe69c65c8368c55f3d97"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/env.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/env.js",
+      "bytes": 262,
+      "sha256": "b2bbd3d3b00a95765713c57cd0f5ef73718ae5b8322e07cb47a43e2accb21f15"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/index.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/index.js",
+      "bytes": 1036,
+      "sha256": "ad23f6d6ce2c99c449031f24a5181f259516c64a9a67428c98a8539b857729bd"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/inference-session-impl.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/inference-session-impl.js",
+      "bytes": 8461,
+      "sha256": "fd8558b9985ba5813240a0e455de406e58f271a5633f6d5306929d87a078213d"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/inference-session.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/inference-session.js",
+      "bytes": 348,
+      "sha256": "3ad4271a88edb3d242dc1e0e7bbf66510f9a56eff874c433b3b37f900ac007b1"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/onnx-model.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/onnx-model.js",
+      "bytes": 145,
+      "sha256": "9e9dc8678be0ea04575a542894508db355a4f9f2155ac7f4c17a697c5f843382"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/onnx-value.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/onnx-value.js",
+      "bytes": 145,
+      "sha256": "33dc232498753fc9026dfa44c99440cb1a6d29f3e53e1ad2fb8b696705158f06"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/package.json",
+      "source": "node_modules/onnxruntime-common/dist/esm/package.json",
+      "bytes": 18,
+      "sha256": "e3d5a4a2d8551aa52c5a01d2a0efb2e06a2d9711b4f5c5f1d20de6e21807e2cd"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/tensor-conversion-impl.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/tensor-conversion-impl.js",
+      "bytes": 7938,
+      "sha256": "930fab2a1e294b31be89ee9650e51a8d25cf9925dc40a3084a0d2ecf9d8dfbb3"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/tensor-conversion.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/tensor-conversion.js",
+      "bytes": 152,
+      "sha256": "8c43ec1d061ab71032a1b28f45d85ef95f8d7bd2d4cd71d059e96d83e3a8f422"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/tensor-factory-impl.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/tensor-factory-impl.js",
+      "bytes": 11002,
+      "sha256": "cf5606fe23461e01bff59c2d72ac47d74e652548718f1e5fab07a22b441379b4"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/tensor-factory.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/tensor-factory.js",
+      "bytes": 149,
+      "sha256": "68b9f4f4573f25012ce8a4f73c9a2cee3a28db91de8bbb0a20ddb08bcba33c4b"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/tensor-impl-type-mapping.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/tensor-impl-type-mapping.js",
+      "bytes": 2706,
+      "sha256": "20bd5ddb858954cf071bace6c7a6628c8e311433798ec172f4c778bebd81d407"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/tensor-impl.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/tensor-impl.js",
+      "bytes": 16091,
+      "sha256": "6a749be63055f9d21069566b1515412484a3a03448ca20427c8f8d29328a2843"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/tensor-utils-impl.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/tensor-utils-impl.js",
+      "bytes": 1920,
+      "sha256": "87d3e07c153616138c2f57846545eea9c47957c714d50c0264696bdc293e6732"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/tensor-utils.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/tensor-utils.js",
+      "bytes": 147,
+      "sha256": "7acfdb2f8403ae84b7ae62d55d6eeb01519108be8874337b317b911ed60190cd"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/tensor.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/tensor.js",
+      "bytes": 286,
+      "sha256": "721d24a538de5333057bfc423bc00c3453a1c483f4495c857d0a6f9b8f2d330e"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/trace.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/trace.js",
+      "bytes": 1392,
+      "sha256": "338f8099123f2fe8ca04273ff6c5ad37a298f234cf4b5b84acc23c155470fd61"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/type-helper.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/type-helper.js",
+      "bytes": 146,
+      "sha256": "3e2588c6a5ee7b9755e199eef10c6aa2e777d0366ea47d27953657a5638deeae"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/dist/esm/version.js",
+      "source": "node_modules/onnxruntime-common/dist/esm/version.js",
+      "bytes": 287,
+      "sha256": "098b0bd1239f3af7cc526d209e5ed14dca519acf93c579ac17eccbf3b9e04860"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/LICENSE",
+      "source": null,
+      "bytes": 1095,
+      "sha256": "d25deed12d803f6c973597348627b1939e2d19bbc28fda83c93ea0cde44702da",
+      "provenance": "package.json license=MIT + Microsoft source headers; canonical MIT text"
+    },
+    {
+      "path": "node_modules/onnxruntime-common/package.json",
+      "source": "node_modules/onnxruntime-common/package.json",
+      "bytes": 948,
+      "sha256": "ef503ddd4abe1e980cce0f680c0b1d76ca800ae59eb6d8a8fee446c8443e2f14"
+    },
+    {
+      "path": "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs",
+      "source": "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs",
+      "bytes": 20856,
+      "sha256": "43c25054b6b9ac000f786c65545ff83a45f871e0e310e8c2f4d48a363bb66db4"
+    },
+    {
+      "path": "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm",
+      "source": "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm",
+      "bytes": 11133407,
+      "sha256": "f061472c6e77d6d50d079aacdc0ff9b63fee287ddd2cbf46cf62438d3891de2b"
+    },
+    {
+      "path": "node_modules/onnxruntime-web/dist/ort.node.min.mjs",
+      "source": "node_modules/onnxruntime-web/dist/ort.node.min.mjs",
+      "bytes": 25219,
+      "sha256": "59cc79101d678aaf085d52f97d37195b1ed7a4d3bb6177d53038c5be12251a83"
+    },
+    {
+      "path": "node_modules/onnxruntime-web/LICENSE",
+      "source": null,
+      "bytes": 1095,
+      "sha256": "d25deed12d803f6c973597348627b1939e2d19bbc28fda83c93ea0cde44702da",
+      "provenance": "package.json license=MIT + Microsoft source headers; canonical MIT text"
+    },
+    {
+      "path": "node_modules/onnxruntime-web/package.json",
+      "source": "node_modules/onnxruntime-web/package.json",
+      "bytes": 3531,
+      "sha256": "02f25f8c2c4f090efee69090b9264776f5593123ae2172b862fe9b942bbddeac"
+    }
+  ]
+}

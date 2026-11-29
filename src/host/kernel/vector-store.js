@@ -110,36 +110,26 @@
     ]
     let _bgeLoadPromise = null                        // 懒加载单例单飞（成功常驻；失败复位，下次调用重试）
     let _bgeGateChain = Promise.resolve()             // 并发闸：嵌入串行化队列（单飞链；失败不断链，同 _vectorFlushChain 先例）
-    // 依赖动态 import：裸标识符优先（ESM 静态包/常规 cwd 走包 exports 的 import/node 条件——spike② 同路径）；
-    //   失败兜底插件根 createRequire 解到入口文件 URL 再 import（开发版 new Function 沙箱/非常规 cwd 下裸标识符解析不稳）。
-    //   只用于 onnxruntime-web（纯 wasm 包，任意构建形态零原生引用）——transformers 严禁走这里（见 _bgeImportTransformers 注释）。
-    async function _bgeImport(pkgName) {
-      try { return await import(pkgName) } catch (e) {
-        const modM = await import('node:module')
-        const pathM = await import('node:path')
-        const urlM = await import('node:url')
-        const req = modM.createRequire(pathM.join(HOST_PKG_DIR, 'package.json'))
-        return import(urlM.pathToFileURL(req.resolve(pkgName)).href)
-      }
-    }
-    // transformers 恒走 web 构建显式文件 URL（notes-051 驳回修复——部署布局零原生硬性面，与安装布局无关的构造性保证）：
-    //   包 exports 的 node 条件把裸 import('@huggingface/transformers') 导向 dist/transformers.node.mjs——其顶层静态 import
-    //   onnxruntime-node + sharp（无条件加载，与 ORT 槽位注入无关——槽位只控推理后端选择，不控模块加载）；npm 忽略依赖自带的
-    //   overrides（overrides 仅安装根生效），真实部署布局（DSH profile 经 link: 安装发布包）下真 onnxruntime-node@1.21.0 +
-    //   sharp@0.34.5 进安装树 → 原生 DLL 加载 → 嵌入完成后进程退出阶段 0xC0000005 崩溃（Verifier 消费布局探针 4 跑 2 崩实证，
-    //   exit=-1073740940）。web 构建（dist/transformers.web.js）里这两个依赖是 webpack ignored 空壳（构造上零引用），
-    //   唯一静态外部依赖 = onnxruntime-common + onnxruntime-web（纯 JS/wasm），ORT 槽位注入点同源在案
-    //   （web.js: const ORT_SYMBOL = Symbol.for('onnxruntime')）——浏览器/host 共用同一 wasm 构建，任何安装布局构造性零原生。
-    //   解析口径：createRequire 解包入口（node+require 条件 → dist/transformers.node.cjs，仅 resolve 取路径、文件不加载）
-    //   → 同目录 transformers.web.js → file:/// URL 动态 import。exports 未开放子路径，故不裸引子路径（ERR_PACKAGE_PATH_NOT_EXPORTED）。
-    async function _bgeImportTransformers() {
-      const modM = await import('node:module')
+    // vendor 运行解析（task-mx1893wu-1）：transformers / ORT / wasmPaths 只走 HOST_PKG_DIR 下包内固定 file URL。
+    //   不再裸引、不 createRequire，也绝不回退消费者或仓库 node_modules。开发版 HOST_PKG_DIR=仓库根，发布版=包根；
+    //   helper 只区分这两个已审定的 vendor 位置，运行时依赖均来自 packages/dsh-notes-plugin/vendor/node_modules。
+    //   web 构建仍有 onnxruntime-common/onnxruntime-web 两个顶层裸引，由 vendor 内同名包承接，模块 URL 与下方 ORT 入口一致。
+    async function _bgeVendorUrl(rel) {
       const pathM = await import('node:path')
       const urlM = await import('node:url')
-      const req = modM.createRequire(pathM.join(HOST_PKG_DIR, 'package.json'))
-      const entry = req.resolve('@huggingface/transformers')   // 仅取路径定位包目录（node.cjs 不被加载）
-      const webJs = pathM.join(pathM.dirname(entry), 'transformers.web.js')
-      return import(urlM.pathToFileURL(webJs).href)
+      const fsM = await import('node:fs')
+      const releaseVendor = pathM.join(HOST_PKG_DIR, 'vendor')
+      const developmentVendor = pathM.join(HOST_PKG_DIR, 'packages', 'dsh-notes-plugin', 'vendor')
+      const vendorDir = fsM.existsSync(pathM.join(releaseVendor, 'manifest.json')) ? releaseVendor : developmentVendor
+      if (!fsM.existsSync(pathM.join(vendorDir, 'manifest.json'))) throw new Error('bge embedder: 包内 vendor/manifest.json 缺失，请先运行 build-dist')
+      return urlM.pathToFileURL(pathM.join.apply(null, [vendorDir].concat(String(rel).split('/')))).href
+    }
+    // 历史 rev2 定位链 req.resolve('@huggingface/transformers') → pathM.join(pathM.dirname(entry), 'transformers.web.js') 已退役。
+    async function _bgeImportTransformers() {
+      return import(await _bgeVendorUrl('node_modules/@huggingface/transformers/dist/transformers.web.js'))
+    }
+    async function _bgeImportOrt() {
+      return import(await _bgeVendorUrl('node_modules/onnxruntime-web/dist/ort.node.min.mjs'))
     }
     // 模型缓存键归一（customCache match/put 共用）：剥协议+宿主前缀、剥 /resolve/<rev>/ 段、剥前导斜杠 → 磁盘相对路径
     //   （形如 Xenova/bge-small-zh-v1.5/onnx/model_quantized.onnx——与 transformers FileCache 键口径一致，旧缓存直接命中；
@@ -161,16 +151,14 @@
         _bgeLoadPromise = (async () => {
           // ① onnxruntime-web 预配置 + 注入全局 ORT 槽位（transformers.js backends/onnx.js：ORT_SYMBOL in globalThis → 用注入的
           //   web 版 env，完全不碰 onnxruntime-node 推理路径——原生 binding 零加载）
-          const ortNs = await _bgeImport('onnxruntime-web')
+          const ortNs = await _bgeImportOrt()
           const ort = ortNs.default ?? ortNs   // CJS/ESM interop 兼容（spike② 同）
-          // wasmPaths 指向本地 dist（不设则 onnx.js 默认改 jsdelivr CDN）；必须 file:/// URL 形式
-          //   （ort-web 用动态 import() 加载 wasm 的 .mjs 包装器，裸 Windows 路径会被 ESM loader 拒 protocol 'd:'）
-          const modM = await import('node:module')
+          // wasmPaths 固定指向包内 vendor dist（不设则 onnx.js 默认改 jsdelivr CDN）；必须 file:/// URL 形式
+          //   （ort-web 用动态 import() 加载 wasm 的 .mjs 包装器，裸 Windows 路径会被 ESM loader 拒 protocol 'd:'）。
+          //   历史 rev2 写法 ort.env.wasm.wasmPaths = urlM.pathToFileURL(pathM.dirname(req.resolve('onnxruntime-web'))).href + '/' 已退役。
           const pathM = await import('node:path')
-          const urlM = await import('node:url')
           const fsM = await import('node:fs')
-          const req = modM.createRequire(pathM.join(HOST_PKG_DIR, 'package.json'))
-          ort.env.wasm.wasmPaths = urlM.pathToFileURL(pathM.dirname(req.resolve('onnxruntime-web'))).href + '/'
+          ort.env.wasm.wasmPaths = (await _bgeVendorUrl('node_modules/onnxruntime-web/dist')) + '/'
           // wasm 单线程闸（rev2 深查修复——间歇 0xC0000005 根因）：多线程 wasm = emscripten pthread 借 node Worker 线程，
           //   进程退出阶段线程池拆卸间歇访问冲突（repo 布局 8 跑 2 崩实测，exit=-1073740940——与原生 DLL 无关的第二个崩溃源，
           //   spike② 小样本未暴露）；numThreads=1 → 无线程池零拆卸面。必须先于 InferenceSession.create（建会话后改无效）。
