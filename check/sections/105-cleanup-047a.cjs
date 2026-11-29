@@ -144,7 +144,9 @@ module.exports = {
       assert(sum1[0].indexOf('fixed=2') >= 0 && sum1[0].indexOf('skipped=1') >= 0, '一轮汇总计数 fixed=2 skipped=1（实得 ' + sum1[0] + '）')
       assert(logLines.filter(l => l.indexOf('workspace backfill skip ') >= 0).length === 0, '一轮逐行 skip 日志清零（降噪核心）')
       assert(storeB.get(path.join(NR, 'n-bf1.md')).indexOf('workspace: deepseek-work') >= 0, 'n-bf1：cwd 精确匹配注册表 → workspace 落账（实得 ' + storeB.get(path.join(NR, 'n-bf1.md')).split('\n').slice(0, 12).join('|') + '）')
-      assert(storeB.get(path.join(NR, 'n-bf3.md')).indexOf('workspace: deepseek-work') >= 0, 'n-bf3：live sessionId 推导通道不回归')
+      // task-mx1djmgh：n-bf3 期望值随检出口径动态计算——_wsOfSession 返回 basename(会话 cwd)，会话 cwd 来自
+    //   mock 的 WS_DIR=path.dirname(DIR)；硬编码 'deepseek-work' 只在主树父目录恰名 deepseek-work 时成立（干净 CI 必红）
+    assert(storeB.get(path.join(NR, 'n-bf3.md')).indexOf('workspace: ' + path.basename(WS_DIR)) >= 0, 'n-bf3：live sessionId 推导通道不回归（期望 workspace=' + path.basename(WS_DIR) + '——随检出口径自动跟随）')
       assert.strictEqual(storeB.get(path.join(NR, 'n-bf2.md')), rawBf2, 'n-bf2：不可推导零写入（原文原样）')
       const telem1 = JSON.parse(storeB.get(path.join(NR, 'telemetry.json')) || '{}')
       assert(telem1.meta && telem1.meta.wsBackfillSkip && telem1.meta.wsBackfillSkip['n-bf2'] === 1, 'n-bf2 已记账 telemetry.json meta.wsBackfillSkip（实得 ' + JSON.stringify(telem1.meta || {}) + '）')

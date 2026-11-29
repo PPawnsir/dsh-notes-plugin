@@ -29,11 +29,13 @@ module.exports = {
   const GROUP_IDS = ['general', 'editor', 'inject', 'dispatch', 'ai', 'data', 'about']   /* 七组冻结序 */
   const GROUP_ZH = { general: '常规', editor: '编辑器', inject: '检索与注入', dispatch: '派发与调度', ai: 'AI', data: '数据与存储', about: '关于' }
   const GROUP_ICONS_APP = ['i-gear', 'i-note', 'i-bolt', 'i-clock', 'i-sparkle', 'i-folder', 'i-info']   /* client 无前缀同族 */
-  /* 常量表提取（app/原型 var、client const；对象字面量数组直接 eval——表内只许字面量） */
+  /* 常量表提取（app/原型 var、client const；对象字面量数组直接 eval——表内只许字面量；
+     eval 补 \n（task-mx1djmgh）：捕获组末行可为 // 行注释，LF 检出（干净 CI）时组内无行终止符、
+     拼接的 ] 会被注释吞（CRLF 检出时组尾残留 \r 本就合法）——补 \n 双态通吃 */
   const grabGroups = (src, label) => {
     const m = src.match(/SET_GROUPS = \[([\s\S]*?)\n\s*\];?/)
     assert(m, label + ' SET_GROUPS 常量表可提取（须以 \\n]; 收尾）')
-    return new Function('return [' + m[1] + ']')()
+    return new Function('return [' + m[1] + '\n]')()
   }
 
   // ===== 111.1 七组冻结 + 三端同构 =====

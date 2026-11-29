@@ -12,9 +12,14 @@
 //   + 安装目录真 embedding + npm 已发布旧包对照实证）。断言面随卡改写为 vendor 后口径（124.1 定位锚锚定 _bgeVendorUrl
 //   真码 + 外部解析回退负向锚；124.2 依赖面/lock 口径/树扫描；新增 smoke-install-consumer 锚点块）——旧锚不得靠注释残留假通过。
 //   另灭第二崩溃源：多线程 wasm pthread Worker 池退出拆卸间歇 0xC0000005 → ort.env.wasm.numThreads = 1。
+//   rev4（task-mx1djmgh）：干净 CI/开发安装闭环——release workflow 在 build-dist 前先 npm ci --ignore-scripts
+//   （vendor-embedder 要读 lock+根 node_modules，干净 checkout 缺安装必失败；--ignore-scripts = 构建期传递原生包
+//   安装脚本零执行）；根树零原生扫描退役——干净 npm ci 按 devDependencies 拉入 transformers 传递 sharp/onnxruntime-node
+//   （@img/* 预构建 .node 实体落开发树），权威零原生面收窄为 vendor 工件树扫描 + smoke-install-consumer 真实消费者
+//   树扫描；开发树原生 ≠ 消费者安装面（发布包零运行时 dependencies，消费者只装 vendor 工件树）。
 // 断言面：embedder 配置锚点（Symbol 注入/device:'auto'/wasmPaths file:/// 形态/恒等断言/web 构建导入+裸引禁令/customCache/镜像链/懒加载单飞）/
 //   并发闸行为（假推理缝断言串行）+ 批上限（≤8 块/批）/ 模型 host 缓存锚点 + 镜像链单一事实源（BGE_MODEL_MIRRORS；server.dist.js 代理复用随 0.5.0 R3 退役撤除）/
-//   依赖入包 + overrides 桩声明 + 安装树零 @img 零 .node 证据（spike 验收单 13(c)(d) 落地）→ rev3 改为发布零依赖 + vendor 入包口径 /
+//   依赖入包 + overrides 桩声明 + 安装树零 @img 零 .node 证据（spike 验收单 13(c)(d) 落地）→ rev3 改为发布零依赖 + vendor 入包口径 → rev4 根树扫描退役、零原生权威面 = vendor 工件树 + 消费者树 /
 //   web 构建零原生构造性静态实证 /
 //   懒加载零成本（不进 embed 零 import——globalThis ORT 槽位不动）/ smoke-embed.mjs + smoke-embed-consumer.mjs（消费布局夹具）锚点（手动跑，真模型不进 CI）。
 // 红线：现有 fake 后端测试面全保持绿（117/118/119/122 的 fake 路径零改动消费）；嵌入只在 host 进程内跑；正文不出机器。
@@ -89,7 +94,7 @@ module.exports = {
     assert(srvDist.indexOf('MODEL_PROXY_MIRRORS') < 0 && srvDist.indexOf('BGE_MODEL_MIRRORS') < 0, 'server.dist.js 零 BGE_MODEL_MIRRORS 复用（0.5.0 R3 notes-051-query-embed：/dsh-notes-model 代理路由退役，镜像链仅剩 host embedder 消费方）')
   })
 
-  // ===== 124.2 发布零依赖 + vendor 入包 + 安装树零原生证据（rev3：task-mx1893wu-2 vendor 后口径）=====
+  // ===== 124.2 发布零依赖 + vendor 入包 + 零原生权威面/干净 CI 安装闭环（rev4：task-mx1djmgh——根树零原生扫描退役）=====
   await t('发布零依赖 + vendor 入包（task-mx1893wu-2）：root/发布包零运行时 dependencies/overrides、构建期 devDependencies、files 携带 vendor 无 stubs、桩目录已清、宿主 peers optional 声明', () => {
     for (const [pkg, tag] of [[rootPkg, 'root'], [pubPkg, '发布包']]) {
       assert(!pkg.dependencies || Object.keys(pkg.dependencies).length === 0, tag + ' 零运行时 dependencies（pnpm 零审批安装的构造性来源——无依赖即无构建脚本面）')
@@ -105,22 +110,15 @@ module.exports = {
     }
   })
 
-  await t('安装树零原生证据（vendor 后口径）：node_modules 零 @img 零 .node + vendor 工件树零原生 + package-lock 零桩 link/零 stubs 引用 + 构建期依赖 dev 标记', () => {
+  await t('零原生权威面 + 干净 CI 安装闭环（rev4）：vendor 工件树零 @img 零 .node + package-lock 零桩 link/零 stubs 引用 + 构建期依赖 dev 标记 + release workflow 安装步先于 build-dist', () => {
     const nm = path.join(DIR, 'node_modules')
-    if (!fsNative.existsSync(nm)) { assert(false, 'node_modules 不存在——须先 npm install（vendor 构建期来源无从谈起）'); return }
-    assert(!fsNative.existsSync(path.join(nm, '@img')), 'node_modules/@img 不存在（sharp 原生二进制整树排除）')
-    const offenders = []
-    const walk = (dir) => {
-      let entries
-      try { entries = fsNative.readdirSync(dir, { withFileTypes: true }) } catch (e) { return }
-      for (const ent of entries) {
-        const p = path.join(dir, ent.name)
-        if (ent.isDirectory()) { if (ent.name === '@img') offenders.push(p); else walk(p) }
-        else if (ent.isFile() && /\.node$/i.test(ent.name)) offenders.push(p)
-      }
-    }
-    walk(nm)
-    assert.strictEqual(offenders.length, 0, '安装树零 @img 零 .node（实得 ' + offenders.slice(0, 5).join('; ') + (offenders.length > 5 ? ' …共 ' + offenders.length : '') + '）')
+    if (!fsNative.existsSync(nm)) { assert(false, 'node_modules 不存在——须先 npm ci --ignore-scripts（vendor 构建期来源无从谈起）'); return }
+    // rev4（task-mx1djmgh）根树零原生扫描退役：干净 npm ci --ignore-scripts 按 devDependencies 拉入 transformers
+    //   的传递构建期依赖 sharp/onnxruntime-node（lock 键 node_modules/@huggingface/transformers/node_modules/*；
+    //   @img/* 预构建 .node 实体随 sharp optionalDeps 落根树，--ignore-scripts = 原生安装脚本零执行）。这是开发树，
+    //   不是消费者安装面：发布包零运行时 dependencies，消费者只装 vendor 工件树。权威零原生面 = 下方 vendor 工件树
+    //   扫描 + scripts/smoke-install-consumer.mjs 真实消费者树扫描（零 .node/@img，手动跑不进 CI）——禁止断言开发树
+    //   零原生，也禁止把开发树传递原生依赖说成消费者会安装。
     // vendor 工件树（task-mx1893wu-1/2）：manifest 登记工件/来源/哈希 + 实体树零 @img 零 .node
     const vendorDir = path.join(DIR, 'packages', 'dsh-notes-plugin', 'vendor')
     const vendorManifest = JSON.parse(read('packages/dsh-notes-plugin/vendor/manifest.json'))
@@ -152,6 +150,13 @@ module.exports = {
       if (entry && entry.resolved) assert(String(entry.resolved).indexOf('stubs/') < 0, 'package-lock resolved 残留 stubs 引用：' + key)
     }
     assert(lock.packages['node_modules/@huggingface/transformers'] && lock.packages['node_modules/@huggingface/transformers'].version === '3.8.1' && lock.packages['node_modules/@huggingface/transformers'].dev === true, 'lock 保留构建期 transformers@3.8.1（dev 标记——vendor-embedder 的锁定来源）')
+    // release workflow 静态锚（task-mx1djmgh）：干净 CI 闭环——vendor-embedder 构建需读 lock + 根 node_modules，
+    //   checkout 后必须先装依赖再 build-dist（防未来漏装的回归闸；--ignore-scripts = 传递原生包脚本零执行）
+    const releaseYml = read('.github/workflows/release.yml')
+    const ciAt = releaseYml.indexOf('npm ci --ignore-scripts')
+    assert(ciAt >= 0, 'release workflow 含 npm ci --ignore-scripts 安装步（干净 checkout 无 node_modules，缺此步 build-dist 必失败）')
+    assert(ciAt > releaseYml.indexOf('actions/setup-node@v4'), 'release workflow 安装步位于 setup-node 之后')
+    assert(ciAt < releaseYml.indexOf('node scripts/build-dist.cjs'), 'release workflow 安装步先于 build-dist（防漏装静态锚）')
   })
 
   await t('web 构建零原生构造性静态实证：web.js 里 onnxruntime-node/sharp/node:fs = webpack ignored 空壳；node 构建顶层静态加载（驳回面）在案', () => {

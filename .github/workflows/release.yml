@@ -61,6 +61,15 @@ jobs:
           node-version: 22
           registry-url: https://registry.npmjs.org
 
+      # vendor-embedder (invoked by build-dist below) reads package-lock.json and the
+      # root node_modules — a clean checkout has neither, so build-dist would fail.
+      # npm ci installs devDependencies (transformers/onnxruntime-web, plus their
+      # build-time-only transitive sharp/onnxruntime-node) without running any native
+      # lifecycle script. Consumers never install these: the published package has zero
+      # runtime dependencies and ships the vendor tree instead.
+      - name: Install dev dependencies (no lifecycle scripts)
+        run: npm ci --ignore-scripts
+
       - name: Verify release tag matches package.json version
         if: github.event_name == 'release'
         env:

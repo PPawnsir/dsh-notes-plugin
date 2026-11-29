@@ -19,8 +19,9 @@ module.exports = {
   // ===== 120.1 三端语义节渲染 + SET_GROUPS 登记 =====
   await t('三端语义节渲染：SET_GROUPS inject 组登记 semantic + data-sec/key 锚 + 四控件（开关/后端/状态/构建；R3 模型行退役）', () => {
     for (const [label, src] of [['app', appSettings], ['原型', proto]]) {
+      // eval 补 \n（task-mx1djmgh）：捕获组末行 // 行注释在 LF 检出（干净 CI）下会吞拼接的 ]——下方 client 同款
       const m = src.match(/SET_GROUPS = \[([\s\S]*?)\n\s*\];?/)
-      const rows = new Function('return [' + m[1] + ']')().find(g => g.id === 'inject').rows
+      const rows = new Function('return [' + m[1] + '\n]')().find(g => g.id === 'inject').rows
       assert(rows[rows.length - 1] === 'semantic', label + ' inject 组尾登记 semantic（实得 ' + JSON.stringify(rows) + '）')
       assert(src.indexOf('data-sec="semantic"') >= 0, label + ' semantic 行壳 data-sec 锚在案')
       for (const id of ['setSemEnabled', 'setSemBackend', 'setSemStatus', 'setSemBuild']) {
@@ -29,7 +30,7 @@ module.exports = {
       assert(src.indexOf('id="setSemModel"') < 0, label + ' 模型行 #setSemModel 已拆除（0.5.0 R3：Cache API 模型层退役）')
     }
     const mc = cliSettings.match(/SET_GROUPS = \[([\s\S]*?)\n\s*\];?/)
-    const crows = new Function('return [' + mc[1] + ']')().find(g => g.id === 'inject').rows
+    const crows = new Function('return [' + mc[1] + '\n]')().find(g => g.id === 'inject').rows
     assert(crows[crows.length - 1] === 'semantic', 'client inject 组尾登记 semantic')
     assert(cliSettings.indexOf("key: 'semantic', label: tt('settings.semantic')") >= 0, 'client settingsRows semantic 行在案')
     assert(cliSettings.indexOf('dsh-notes-settings-sem') >= 0, 'client 语义控件竖排壳 .dsh-notes-settings-sem 在案')

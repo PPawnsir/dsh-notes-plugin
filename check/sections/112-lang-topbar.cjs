@@ -119,11 +119,12 @@ module.exports = {
     assert(appSettings.indexOf('setSecs.language') < 0 && appSettings.indexOf("$('setLang')") < 0, 'app settings.js：语言节 HTML + 接线全摘除')
     assert(cliSettings.indexOf("{ key: 'language'") < 0 && cliSettings.indexOf('langControl') < 0, 'client settings.js：language 行 + langControl 控件全摘除')
     assert(protoSrc.indexOf('data-sec="language"') < 0, '原型：语言行静态镜像摘除')
-    /* SET_GROUPS 三端 general 转空组登记槽（组定义保留；111 节锁全覆盖一致） */
+    /* SET_GROUPS 三端 general 转空组登记槽（组定义保留；111 节锁全覆盖一致）；
+       eval 补 \n（task-mx1djmgh）：捕获组末行 // 行注释在 LF 检出（干净 CI）下会吞拼接的 ]——同 111 节修法 */
     const grabGroups = (src, label) => {
       const m = src.match(/SET_GROUPS = \[([\s\S]*?)\n\s*\];?/)
       assert(m, label + ' SET_GROUPS 常量表可提取')
-      return new Function('return [' + m[1] + ']')()
+      return new Function('return [' + m[1] + '\n]')()
     }
     for (const [label, s] of [['app', appSettings], ['client', cliSettings], ['原型', protoSrc]]) {
       assert.deepStrictEqual(grabGroups(s, label).find(g => g.id === 'general').rows, [], label + ' SET_GROUPS general.rows 空（语言节出列）')
