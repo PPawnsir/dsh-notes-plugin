@@ -17,16 +17,10 @@
     "plugin"
   ],
   "license": "MIT",
-  "dependencies": {
-    "@huggingface/transformers": "^3.8.1",
-    "onnxruntime-web": "1.22.0-dev.20250409-89f8206ba4"
-  },
-  "overrides": {
-    "onnxruntime-node": "file:stubs/onnxruntime-node",
-    "sharp": "file:stubs/sharp"
-  },
   "devDependencies": {
+    "@huggingface/transformers": "^3.8.1",
     "gifenc": "^1.0.3",
+    "onnxruntime-web": "1.22.0-dev.20250409-89f8206ba4",
     "playwright": "^1.63.0",
     "pngjs": "^7.0.0",
     "puppeteer-core": "^25.12.0"

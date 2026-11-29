@@ -4,11 +4,18 @@
 //   rev2（Verifier 驳回修复 + 深查）：零原生保证从「npm overrides 桩化」（仅安装根生效——部署布局 npm 忽略依赖自带 overrides，
 //   真 onnxruntime-node/sharp 进树 → node 构建顶层静态加载 → 退出阶段 0xC0000005）升级为「transformers 恒走 web 构建
 //   显式文件 URL 导入」（web 构建里二者是 webpack ignored 空壳，构造性零原生，与安装布局无关）；模型缓存改走
-//   env.customCache 官方钩子（web 构建 node:fs 被忽略，FileCache 死代码）；overrides 桩化保留（仓库树卫生+纵深防御）。
+//   env.customCache 官方钩子（web 构建 node:fs 被忽略，FileCache 死代码）。
+//   rev3（task-mx1893wu-2 仲裁裁决）：overrides 桩化退役 → vendor 零依赖发布——发布包零 dependencies/overrides/stubs、
+//   files 携带 vendor（32 工件/manifest.json SHA-256 登记）、宿主 peers 按 peerDependenciesMeta.optional 声明
+//   （防 pnpm auto-install-peers 把 @deepseek-ai/dsh 宿主原生栈拖进独立消费者；DSH 宿主恒自备 react/@deepseek-ai/dsh）；
+//   消费者 pnpm add 零构建脚本审批（scripts/smoke-install-consumer.mjs：真实 npm pack tarball + 全新消费者真实安装
+//   + 安装目录真 embedding + npm 已发布旧包对照实证）。断言面随卡改写为 vendor 后口径（124.1 定位锚锚定 _bgeVendorUrl
+//   真码 + 外部解析回退负向锚；124.2 依赖面/lock 口径/树扫描；新增 smoke-install-consumer 锚点块）——旧锚不得靠注释残留假通过。
 //   另灭第二崩溃源：多线程 wasm pthread Worker 池退出拆卸间歇 0xC0000005 → ort.env.wasm.numThreads = 1。
 // 断言面：embedder 配置锚点（Symbol 注入/device:'auto'/wasmPaths file:/// 形态/恒等断言/web 构建导入+裸引禁令/customCache/镜像链/懒加载单飞）/
 //   并发闸行为（假推理缝断言串行）+ 批上限（≤8 块/批）/ 模型 host 缓存锚点 + 镜像链单一事实源（BGE_MODEL_MIRRORS；server.dist.js 代理复用随 0.5.0 R3 退役撤除）/
-//   依赖入包 + overrides 桩声明 + 安装树零 @img 零 .node 证据（spike 验收单 13(c)(d) 落地）/ web 构建零原生构造性静态实证 /
+//   依赖入包 + overrides 桩声明 + 安装树零 @img 零 .node 证据（spike 验收单 13(c)(d) 落地）→ rev3 改为发布零依赖 + vendor 入包口径 /
+//   web 构建零原生构造性静态实证 /
 //   懒加载零成本（不进 embed 零 import——globalThis ORT 槽位不动）/ smoke-embed.mjs + smoke-embed-consumer.mjs（消费布局夹具）锚点（手动跑，真模型不进 CI）。
 // 红线：现有 fake 后端测试面全保持绿（117/118/119/122 的 fake 路径零改动消费）；嵌入只在 host 进程内跑；正文不出机器。
 module.exports = {
@@ -32,15 +39,22 @@ module.exports = {
     for (const [src, tag] of [[vsDev, 'dev'], [vsDist, 'dist']]) {
       assert(src.indexOf("globalThis[Symbol.for('onnxruntime')] = ort") >= 0, tag + ' 全局 ORT 槽位注入（Symbol.for）')
       assert(src.indexOf("const ort = ortNs.default ?? ortNs") >= 0, tag + ' CJS/ESM interop（spike② 同）')
-      assert(src.indexOf("ort.env.wasm.wasmPaths = urlM.pathToFileURL(pathM.dirname(req.resolve('onnxruntime-web'))).href + '/'") >= 0, tag + ' wasmPaths = file:/// URL 形态（本地 dist，裸 Windows 路径会被 ESM loader 拒）')
+      // rev3 锚（task-mx1893wu-1/2）：wasmPaths/transformers/ORT 定位只走 HOST_PKG_DIR 包内 vendor——锚定真码，不认注释残留
+      assert(src.indexOf('async function _bgeVendorUrl(rel)') >= 0, tag + ' vendor 运行解析 helper 在案（包内固定 file URL，不裸引不回退）')
+      assert(src.indexOf("ort.env.wasm.wasmPaths = (await _bgeVendorUrl('node_modules/onnxruntime-web/dist')) + '/'") >= 0, tag + ' wasmPaths = 包内 vendor dist 的 file:/// URL（不设则 onnx.js 默认 jsdelivr CDN；裸 Windows 路径会被 ESM loader 拒）')
       assert(src.indexOf('ort.env.wasm.numThreads = 1') >= 0, tag + ' wasm 单线程闸（pthread Worker 池退出拆卸间歇 0xC0000005 第二崩溃源修复，先于建会话）')
       assert(src.indexOf("env.backends.onnx !== ort.env") >= 0, tag + ' 恒等断言（transformers 内部 ONNX env ≡ 注入的 web 版 env）')
       assert(src.indexOf("device: 'auto'") >= 0, tag + " pipeline device:'auto'（Node 缺省 cpu 被拒——spike 反证实证）")
       assert(src.indexOf("dtype: 'q8'") >= 0, tag + ' dtype q8（23MB 量化模型）')
-      // rev2 驳回修复锚：transformers 恒走 web 构建显式文件 URL（构造性零原生，与安装布局无关）+ 裸标识符禁令
+      // rev3 锚：transformers/ORT 定位 = 包内 vendor 显式工件路径（rev2 的 req.resolve 定位链已退役）
       assert(src.indexOf('async function _bgeImportTransformers()') >= 0, tag + ' web 构建专用导入函数在案')
-      assert(src.indexOf("req.resolve('@huggingface/transformers')") >= 0 && src.indexOf("pathM.join(pathM.dirname(entry), 'transformers.web.js')") >= 0, tag + ' web 构建定位 = createRequire 解包入口仅取路径 → 同目录 transformers.web.js')
+      assert(src.indexOf("return import(await _bgeVendorUrl('node_modules/@huggingface/transformers/dist/transformers.web.js'))") >= 0, tag + ' transformers 定位 = 包内 vendor transformers.web.js（显式工件路径，恒走 web 构建）')
+      assert(src.indexOf("return import(await _bgeVendorUrl('node_modules/onnxruntime-web/dist/ort.node.min.mjs'))") >= 0, tag + ' ORT 入口 = 包内 vendor ort.node.min.mjs（显式工件路径）')
+      // 负向锚（vendor 化退役面，防外部解析回退复活——rev2 曾靠注释残留假通过，本锚只认真码/真缺席）
       assert(src.indexOf("_bgeImport('@huggingface/transformers')") < 0, tag + ' 裸标识符导入 transformers 禁令（exports node 条件 → node.mjs 顶层静态加载原生包 = 0xC0000005 驳回面）')
+      assert(src.indexOf('async function _bgeImport(pkgName)') < 0, tag + ' 外部裸引 _bgeImport(pkgName) 解析回退不存在')
+      assert(src.indexOf('return await import(pkgName') < 0, tag + ' 动态裸标识符 import(pkgName) 回退不存在')
+      assert(src.indexOf('const req = modM.createRequire') < 0, tag + ' createRequire 消费者/仓库解析回退不存在')
       // rev2 模型缓存锚：env.customCache 官方钩子（web 构建 node:fs 被忽略，FileCache 死代码）+ 键归一 + 原子写
       assert(src.indexOf('env.useFSCache = false') >= 0 && src.indexOf('env.useCustomCache = true') >= 0 && src.indexOf('env.customCache = {') >= 0, tag + ' 模型缓存走 env.customCache 官方钩子（match/put 形态）')
       assert(src.indexOf('function _bgeCacheKeyRel(key)') >= 0 && src.indexOf('/\\/resolve\\/[^/]+\\//') >= 0, tag + ' 缓存键归一（剥宿主前缀 + /resolve/<rev>/ 段 + 穿越闸）')
@@ -75,33 +89,25 @@ module.exports = {
     assert(srvDist.indexOf('MODEL_PROXY_MIRRORS') < 0 && srvDist.indexOf('BGE_MODEL_MIRRORS') < 0, 'server.dist.js 零 BGE_MODEL_MIRRORS 复用（0.5.0 R3 notes-051-query-embed：/dsh-notes-model 代理路由退役，镜像链仅剩 host embedder 消费方）')
   })
 
-  // ===== 124.2 依赖入包 + overrides 桩声明 + 安装树零原生证据 =====
-  await t('依赖入包 + overrides 桩声明：root/发布包双侧 dependencies + overrides + stubs 四文件', () => {
+  // ===== 124.2 发布零依赖 + vendor 入包 + 安装树零原生证据（rev3：task-mx1893wu-2 vendor 后口径）=====
+  await t('发布零依赖 + vendor 入包（task-mx1893wu-2）：root/发布包零运行时 dependencies/overrides、构建期 devDependencies、files 携带 vendor 无 stubs、桩目录已清、宿主 peers optional 声明', () => {
     for (const [pkg, tag] of [[rootPkg, 'root'], [pubPkg, '发布包']]) {
-      assert(pkg.dependencies && pkg.dependencies['@huggingface/transformers'] === '^3.8.1', tag + ' dependencies.@huggingface/transformers = ^3.8.1（spike② 实证版本）')
-      assert(pkg.dependencies && pkg.dependencies['onnxruntime-web'] === '1.22.0-dev.20250409-89f8206ba4', tag + ' dependencies.onnxruntime-web 钉传递同版（dedupe 单份）')
-      assert(pkg.overrides && typeof pkg.overrides['onnxruntime-node'] === 'string' && pkg.overrides['onnxruntime-node'].indexOf('stub') >= 0, tag + ' overrides.onnxruntime-node → 桩包')
-      assert(pkg.overrides && typeof pkg.overrides['sharp'] === 'string' && pkg.overrides['sharp'].indexOf('stub') >= 0, tag + ' overrides.sharp → 桩包（@img 整树排除闸）')
+      assert(!pkg.dependencies || Object.keys(pkg.dependencies).length === 0, tag + ' 零运行时 dependencies（pnpm 零审批安装的构造性来源——无依赖即无构建脚本面）')
+      assert(!pkg.overrides, tag + ' 零 overrides（vendor 化后无依赖可桩化，历史桩化防线整体退役）')
     }
-    assert(pubPkg.files && pubPkg.files.indexOf('stubs') >= 0, '发布包 files 含 stubs（overrides file: 目标随包发布）')
+    assert(rootPkg.devDependencies && rootPkg.devDependencies['@huggingface/transformers'] === '^3.8.1', 'root devDependencies.@huggingface/transformers = ^3.8.1（vendor 构建期来源，spike② 实证版本）')
+    assert(rootPkg.devDependencies && rootPkg.devDependencies['onnxruntime-web'] === '1.22.0-dev.20250409-89f8206ba4', 'root devDependencies.onnxruntime-web 钉传递同版（构建期 dedupe 单份，不安装不执行原生脚本）')
+    assert(pubPkg.files && pubPkg.files.indexOf('vendor') >= 0, '发布包 files 含 vendor（纯 wasm 工件随包发布，manifest.json SHA-256 登记）')
+    assert(pubPkg.files && pubPkg.files.indexOf('stubs') < 0, '发布包 files 无 stubs（桩包不再随包发布）')
+    assert(pubPkg.peerDependenciesMeta && pubPkg.peerDependenciesMeta['@deepseek-ai/dsh'] && pubPkg.peerDependenciesMeta['@deepseek-ai/dsh'].optional === true && pubPkg.peerDependenciesMeta.react && pubPkg.peerDependenciesMeta.react.optional === true, '发布包宿主 peers 按 peerDependenciesMeta.optional 声明（DSH 宿主恒自备 react/@deepseek-ai/dsh；独立消费者 pnpm add 不被 auto-install-peers 拖入宿主原生栈——那是宿主自身审批面，不属于插件）')
     for (const base of ['stubs', 'packages/dsh-notes-plugin/stubs']) {
-      for (const name of ['sharp', 'onnxruntime-node']) {
-        for (const f of ['package.json', 'index.js']) {
-          assert(fsNative.existsSync(path.join(DIR, base, name, f)), base + '/' + name + '/' + f + ' 存在')
-        }
-      }
-    }
-    // 根与包内桩逐字节一致（build-dist 同步产物零漂移）
-    for (const name of ['sharp', 'onnxruntime-node']) {
-      for (const f of ['package.json', 'index.js']) {
-        assert.strictEqual(read(path.join('packages/dsh-notes-plugin/stubs', name, f)), read(path.join('stubs', name, f)), '包内桩与根桩逐字节一致：' + name + '/' + f)
-      }
+      assert(!fsNative.existsSync(path.join(DIR, base)), base + ' 桩目录已清（task-mx1893wu-2：四桩文件删除，overrides file: 目标不复存在）')
     }
   })
 
-  await t('安装树零原生证据：node_modules 零 @img 目录 + 零 .node 文件（spike 验收单 13(c) 硬性面）', () => {
+  await t('安装树零原生证据（vendor 后口径）：node_modules 零 @img 零 .node + vendor 工件树零原生 + package-lock 零桩 link/零 stubs 引用 + 构建期依赖 dev 标记', () => {
     const nm = path.join(DIR, 'node_modules')
-    if (!fsNative.existsSync(nm)) { assert(false, 'node_modules 不存在——须先 npm install（overrides 桩化证据无从谈起）'); return }
+    if (!fsNative.existsSync(nm)) { assert(false, 'node_modules 不存在——须先 npm install（vendor 构建期来源无从谈起）'); return }
     assert(!fsNative.existsSync(path.join(nm, '@img')), 'node_modules/@img 不存在（sharp 原生二进制整树排除）')
     const offenders = []
     const walk = (dir) => {
@@ -115,15 +121,37 @@ module.exports = {
     }
     walk(nm)
     assert.strictEqual(offenders.length, 0, '安装树零 @img 零 .node（实得 ' + offenders.slice(0, 5).join('; ') + (offenders.length > 5 ? ' …共 ' + offenders.length : '') + '）')
-    // npm ls/lock 口径双证：lock 里 sharp/onnxruntime-node 是链到桩包的 link 条目；物理实体 = 0.0.0-stub
+    // vendor 工件树（task-mx1893wu-1/2）：manifest 登记工件/来源/哈希 + 实体树零 @img 零 .node
+    const vendorDir = path.join(DIR, 'packages', 'dsh-notes-plugin', 'vendor')
+    const vendorManifest = JSON.parse(read('packages/dsh-notes-plugin/vendor/manifest.json'))
+    assert(vendorManifest.fileCount > 0 && vendorManifest.totalBytes > 0, 'vendor manifest 登记工件规模（fileCount=' + vendorManifest.fileCount + ' totalBytes=' + vendorManifest.totalBytes + '）')
+    assert(vendorManifest.files && vendorManifest.files.length === vendorManifest.fileCount && vendorManifest.files.every((f) => f.sha256 && f.bytes > 0 && f.path), 'vendor manifest 逐文件 path/bytes/sha256（哈希可复核）')
+    assert(vendorManifest.runtime && vendorManifest.runtime.transformers === 'node_modules/@huggingface/transformers/dist/transformers.web.js' && vendorManifest.runtime.ort === 'node_modules/onnxruntime-web/dist/ort.node.min.mjs' && vendorManifest.runtime.wasmBinary === 'node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm', 'vendor manifest runtime 指向 transformers.web.js / ort.node.min.mjs / ort-wasm-simd-threaded.wasm')
+    const vendorOffenders = []
+    const walkVendor = (dir) => {
+      let entries
+      try { entries = fsNative.readdirSync(dir, { withFileTypes: true }) } catch (e) { return }
+      for (const ent of entries) {
+        const p = path.join(dir, ent.name)
+        if (ent.isDirectory()) { if (ent.name === '@img') vendorOffenders.push(p); else walkVendor(p) }
+        else if (ent.isFile() && /\.node$/i.test(ent.name)) vendorOffenders.push(p)
+      }
+    }
+    walkVendor(vendorDir)
+    assert.strictEqual(vendorOffenders.length, 0, 'vendor 工件树零 @img 零 .node（实得 ' + vendorOffenders.slice(0, 5).join('; ') + '）')
+    // lock 口径（task-mx1893wu-2 vendor 后）：根条目零运行时 dependencies、构建期依赖走 devDependencies、
+    //   零桩 link 条目/零 stubs 引用；sharp/onnxruntime-node 仅作为 transformers 的传递构建期依赖进锁
+    //   （node_modules/@huggingface/transformers/node_modules/*，锁以 npm install --package-lock-only 同步——原生安装脚本零执行）
     const lock = JSON.parse(read('package-lock.json'))
-    const lockSharp = lock.packages && lock.packages['node_modules/sharp']
-    const lockOrt = lock.packages && lock.packages['node_modules/onnxruntime-node']
-    assert(lockSharp && lockSharp.link === true && String(lockSharp.resolved || '').indexOf('stubs/sharp') >= 0, 'package-lock: sharp 链到 stubs 桩包（实得 ' + JSON.stringify(lockSharp) + '）')
-    assert(lockOrt && lockOrt.link === true && String(lockOrt.resolved || '').indexOf('stubs/onnxruntime-node') >= 0, 'package-lock: onnxruntime-node 链到 stubs 桩包（实得 ' + JSON.stringify(lockOrt) + '）')
-    const spPkg = JSON.parse(fsNative.readFileSync(path.join(nm, 'sharp', 'package.json'), 'utf8'))
-    const soPkg = JSON.parse(fsNative.readFileSync(path.join(nm, 'onnxruntime-node', 'package.json'), 'utf8'))
-    assert(spPkg.version === '0.0.0-stub' && soPkg.version === '0.0.0-stub', 'node_modules 实体 = 0.0.0-stub 桩（npm ls 口径：sharp=' + spPkg.version + ' onnxruntime-node=' + soPkg.version + '）')
+    assert(!lock.packages[''] || !lock.packages[''].dependencies || Object.keys(lock.packages[''].dependencies).length === 0, 'lock 根条目零运行时 dependencies')
+    const lockDev = (lock.packages[''] && lock.packages[''].devDependencies) || {}
+    assert(lockDev['@huggingface/transformers'] === '^3.8.1' && lockDev['onnxruntime-web'] === '1.22.0-dev.20250409-89f8206ba4', 'lock 根条目 devDependencies 登记构建期两依赖（vendor 来源）')
+    for (const key of Object.keys(lock.packages)) {
+      const entry = lock.packages[key]
+      assert(!(entry && entry.link === true), 'package-lock 零 link 桩条目（实得 link: ' + key + '）')
+      if (entry && entry.resolved) assert(String(entry.resolved).indexOf('stubs/') < 0, 'package-lock resolved 残留 stubs 引用：' + key)
+    }
+    assert(lock.packages['node_modules/@huggingface/transformers'] && lock.packages['node_modules/@huggingface/transformers'].version === '3.8.1' && lock.packages['node_modules/@huggingface/transformers'].dev === true, 'lock 保留构建期 transformers@3.8.1（dev 标记——vendor-embedder 的锁定来源）')
   })
 
   await t('web 构建零原生构造性静态实证：web.js 里 onnxruntime-node/sharp/node:fs = webpack ignored 空壳；node 构建顶层静态加载（驳回面）在案', () => {
@@ -142,13 +170,23 @@ module.exports = {
     assert(nodeHead.indexOf('from "onnxruntime-node"') >= 0 && nodeHead.indexOf('from "sharp"') >= 0, 'node 构建顶层静态 import onnxruntime-node + sharp（部署布局 0xC0000005 驳回面实证）')
   })
 
-  await t('build-dist external 断言在案：dependencies/overrides 构建期闸 + 桩包同步步骤 + index.mjs 零 wasm 工件内联', () => {
-    assert(buildDist.indexOf('host embedder external') >= 0, 'build-dist.cjs 含 external 断言块')
-    assert(buildDist.indexOf("pkg.dependencies[d]") >= 0 && buildDist.indexOf("pkg.overrides[d]") >= 0, 'build-dist 断言发布包 dependencies/overrides')
-    assert(buildDist.indexOf('STUB_OUT') >= 0 && buildDist.indexOf('stubs') >= 0, 'build-dist 桩包同步步骤在案')
-    assert(buildDist.indexOf('ort-wasm-simd-threaded.wasm') >= 0, 'build-dist 反向闸：index.mjs 零 wasm 工件内联检查')
-    // 产物面：index.mjs 引用两依赖（动态 import 形态），且不含 wasm 二进制内联
-    assert(indexSrc.indexOf('@huggingface/transformers') >= 0 && indexSrc.indexOf('onnxruntime-web') >= 0, 'index.mjs 含 host embedder 依赖引用')
+  await t('build-dist vendor 断言在案（task-mx1893wu-1/2）：vendor 同步+完整性断言 + 包内解析锚 + 外部解析回退禁令 + index.mjs 零 wasm 工件内联', () => {
+    assert(buildDist.indexOf('syncVendorEmbedder') >= 0, 'build-dist.cjs 含 vendor 同步步骤（scripts/vendor-embedder.cjs：复制后逐文件 SHA-256/字节复核）')
+    for (const anchor of [
+      "node_modules/@huggingface/transformers/dist/transformers.web.js",
+      "node_modules/onnxruntime-web/dist/ort.node.min.mjs",
+      "ort.env.wasm.wasmPaths = (await _bgeVendorUrl('node_modules/onnxruntime-web/dist')) + '/'",
+      "globalThis[Symbol.for('onnxruntime')] = ort",
+      "ort.env.wasm.numThreads = 1",
+    ]) {
+      assert(buildDist.indexOf(anchor) >= 0, 'build-dist 断言 index.mjs 包内 embedder 锚：' + anchor)
+    }
+    for (const retired of ['async function _bgeImport(pkgName)', 'try { return await import(pkgName)', 'const req = modM.createRequire']) {
+      assert(buildDist.indexOf(retired) >= 0, 'build-dist 外部解析回退禁令在案（负向断言数组成员）：' + retired)
+    }
+    assert(buildDist.indexOf('ort-wasm-simd-threaded.wasm') >= 0, 'build-dist 反向闸：index.mjs 零 wasm 工件内联检查（external 口径——wasm 二进制留 vendor 不内联）')
+    // 产物面：index.mjs 引用包内 vendor 工件路径（动态 import 形态），且不含 wasm 二进制内联
+    assert(indexSrc.indexOf('@huggingface/transformers') >= 0 && indexSrc.indexOf('onnxruntime-web') >= 0, 'index.mjs 含 host embedder vendor 工件路径引用')
     assert(indexSrc.indexOf('ort-wasm-simd-threaded.wasm') < 0, 'index.mjs 零 wasm 工件名（external 口径）')
   })
 
@@ -170,15 +208,34 @@ module.exports = {
     assert(smoke.indexOf('DSH_SMOKE_SRC_ROOT') >= 0 && smoke.indexOf('DSH_SMOKE_HOST_PKG_DIR') >= 0, 'smoke-embed.mjs 支持 SRC_ROOT/HOST_PKG_DIR 覆盖（消费布局夹具复用同一份冒烟）')
   })
 
-  await t('消费者布局夹具锚点：smoke-embed-consumer.mjs（无 overrides 安装 + 真原生在树有效性断言 + 冒烟 ×N 全 exit 0 闸——驳回硬性面回归闸）', () => {
-    // rev2 驳回面验收：部署布局（无 overrides，真 onnxruntime-node/sharp 在树）下冒烟 ×N 全 exit 0 + 零原生——手动跑不进 CI
+  await t('消费者布局夹具锚点（vendor 隔离语义，task-mx1893wu-1/2）：只拷 index.mjs+vendor 的隔离夹具 + 外部嵌入依赖零在场断言 + 冒烟 ×N 全 exit 0 闸', () => {
+    // rev3：vendor 化后夹具语义 = 无 npm install、无外部嵌入依赖（@huggingface/onnxruntime-*/sharp 零在场）、零 .node/@img——
+    //   推理运行时全部来自包内 vendor（旧「无 overrides + 真原生在树」驳回面已随零依赖发布退役）
     const fx = read('scripts/smoke-embed-consumer.mjs')
     assert(fx.indexOf('dsh-notes-embed-consumer') >= 0, '夹具消费者目录锚')
-    assert(fx.indexOf('故意不带 overrides') >= 0 && fx.indexOf('dependencies') >= 0, '夹具无 overrides 声明（npm 忽略依赖自带 overrides——部署布局同构）')
-    assert(fx.indexOf('DSH_SMOKE_HOST_PKG_DIR') >= 0, '夹具以消费者目录为依赖解析根（createRequire 基准）')
-    assert(fx.indexOf('0.0.0-stub') >= 0 && fx.indexOf('.node') >= 0, '夹具有效性断言（真版实体 + .node 在树——崩溃前置条件成立才开跑）')
+    assert(fx.indexOf("copyFileSync(join(RELEASE_PKG, 'index.mjs')") >= 0 && fx.indexOf("cpSync(join(RELEASE_PKG, 'vendor')") >= 0, '夹具只拷贝发布包 index.mjs + vendor（vendor 隔离布局，无 npm install）')
+    assert(fx.indexOf("'@huggingface', 'onnxruntime-web', 'onnxruntime-common', 'onnxruntime-node', 'sharp'") >= 0 && fx.indexOf('外部依赖未隔离') >= 0, '夹具断外部嵌入依赖零在场（@huggingface/onnxruntime-*/sharp 隔离闸）')
+    assert(fx.indexOf('scanNative') >= 0 && fx.indexOf('夹具含原生文件') >= 0, '夹具零 .node/@img 原生扫描断言在案')
+    assert(fx.indexOf('assertVendorEmbedder') >= 0, '夹具先过 vendor 完整性断言（manifest + 逐文件 SHA-256）')
+    assert(fx.indexOf('DSH_SMOKE_HOST_PKG_DIR') >= 0, '夹具以消费者目录为 HOST_PKG_DIR（vendor 解析根）')
     assert(fx.indexOf('SMOKE OK') >= 0 && fx.indexOf('原生模块加载清单: （零）') >= 0, '夹具断 SMOKE OK + 零原生输出标记')
+    assert(fx.indexOf('dim=512') >= 0 && fx.indexOf('L2范数=') >= 0, '夹具断真实向量（dim=512 + L2 范数）')
     assert(fx.indexOf('process.exit(1)') >= 0 && fx.indexOf('CONSUMER OK') >= 0, '夹具失败非零退出 + 全绿标记')
+  })
+
+  await t('smoke-install-consumer.mjs 零审批安装冒烟锚点：真实 npm pack + 全新消费者 pnpm add + 零审批/零原生断言 + 安装目录真 embedding + 旧包对照（task-mx1893wu-2，手动跑不进 CI）', () => {
+    const si = read('scripts/smoke-install-consumer.mjs')
+    assert(si.indexOf("'pack'") >= 0 && si.indexOf('npm') >= 0, '真实 npm pack 出 tarball')
+    assert(si.indexOf('pnpm') >= 0 && si.indexOf("'add'") >= 0 && si.indexOf('file:///') >= 0, '真实 pnpm add（file:/// URL 形态指向本地 tarball）')
+    assert(si.indexOf('pnpm-workspace.yaml') >= 0, '断消费者不写 pnpm-workspace.yaml（零审批语义——pnpm 仅在有 ignored builds 时才自动写 allowBuilds 模板）')
+    assert(si.indexOf('Ignored build scripts') >= 0 && si.indexOf('approve-builds') >= 0 && si.indexOf('pending build') >= 0, '零 pendingBuilds/零 ignored-builds 输出断言在案（审批标记零命中红线）')
+    assert(si.indexOf('peerDependenciesMeta') >= 0 && si.indexOf("'react', '@deepseek-ai/dsh'") >= 0, '覆盖 peerDependenciesMeta.optional 双宿主 peer（react/@deepseek-ai/dsh——独立消费者不被 auto-install-peers 拖宿主原生栈）')
+    assert(si.indexOf('scanTree') >= 0 && si.indexOf('.pnpm') >= 0, '消费者树扫描在案（零 .node/@img/onnxruntime-node/sharp + .pnpm 仅插件自身）')
+    assert(si.indexOf('realpathSync') >= 0 && si.indexOf('DSH_SMOKE_HOST_PKG_DIR') >= 0, '从 pnpm 实际安装目录（realpath）跑 embedding')
+    assert(si.indexOf('dim !== 512') >= 0 && si.indexOf('L2范数=') >= 0, '安装目录冒烟断维度 512 + L2≈1')
+    assert(si.indexOf('sharedObjects') >= 0, '安装目录冒烟零原生终审（process.report sharedObjects）')
+    assert(si.indexOf('OLD_SPEC') >= 0 && si.indexOf('dsh-notes-plugin@0.6.9') >= 0, 'npm 已发布旧包体（0.6.9）对照实测在案（审批阻断 + 原生树证据）')
+    assert(si.indexOf('process.exit(0)') < 0, '冒烟无显式 exit(0)——自然退出（0xC0000005 回归闸语义延续）')
   })
 
   // ===== 124.3 行为断言：并发闸串行 + 批上限 + 懒加载零成本（fresh host 实例 + 假推理缝，真模型不进 CI）=====

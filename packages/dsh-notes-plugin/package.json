@@ -32,18 +32,10 @@
     "cordis.patch.yml",
     "app.html",
     "docs",
-    "stubs",
+    "vendor",
     "README.md",
     "README.en.md"
   ],
-  "dependencies": {
-    "@huggingface/transformers": "^3.8.1",
-    "onnxruntime-web": "1.22.0-dev.20250409-89f8206ba4"
-  },
-  "overrides": {
-    "onnxruntime-node": "file:stubs/onnxruntime-node",
-    "sharp": "file:stubs/sharp"
-  },
   "keywords": [
     "dsh",
     "dsh-plugin",
@@ -66,6 +58,14 @@
   "peerDependencies": {
     "react": ">=18",
     "@deepseek-ai/dsh": "^0.1.7 || 0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.5 || ^0.2.0"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh": {
+      "optional": true
+    }
   },
   "license": "MIT"
 }
