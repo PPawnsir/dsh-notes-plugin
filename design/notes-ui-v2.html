@@ -1902,12 +1902,16 @@ function renderTree() {
   renderFilterBar();
   renderSelBar();
 }
-/* 多选操作条：已选 N 条 | 合并 | 删除 | 取消（多选态常显于左下角） */
+/* 多选操作条：已选 N 条 | 合并 | 删除 | 取消（多选态常显于左下角）
+   task-mx29s578（反馈 n-mx25erk29v8y）：合并禁用态动态提示（title + aria-label，与 app/client 三端同构；启用逻辑 n<2 不变，非 quick 限定） */
 function renderSelBar() {
   var n = Object.keys(selIds).length;
   $('selbar').style.display = selMode ? 'flex' : 'none';
   $('selbarN').textContent = '已选 ' + n + ' 条';
+  var mergeTip = n < 2 ? '至少选择两篇笔记才能合并' : '将所选 ' + n + ' 篇合并为一篇';
   $('selMerge').disabled = n < 2;
+  $('selMerge').title = mergeTip;
+  $('selMerge').setAttribute('aria-label', mergeTip);
   $('selDelete').disabled = n < 1;
 }
 /* 树事件委托（挂一次；drag 事件均冒泡） */

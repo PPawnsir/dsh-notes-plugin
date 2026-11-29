@@ -58,10 +58,14 @@
         }
         // 多选操作条（「选择」chip / 右键「合并为一篇」进多选态后浮于侧栏底部）：已选 N 条 | 合并 | 删除 | 取消
         // i18n 覆盖卡F：复用 A/E 卡 sel.selCount/merge、common.delete/cancel、meta.undo 字典；sel.deleting 本卡建
+        // task-mx29s578（反馈 n-mx25erk29v8y）：合并按钮禁用态动态提示——0/1 篇 title+aria-label「至少选择两篇笔记才能合并」，
+        //   ≥2 篇「将所选 N 篇合并为一篇」（sel.mergeNeedTwo/sel.mergeHintN，与 app tree.js/原型三端同构）；
+        //   启用逻辑 disabled: n<2 原样保留（主窗口纠正：非 quick 限定）
+        const mergeTip = Object.keys(selIds).length < 2 ? t('sel.mergeNeedTwo') : t('sel.mergeHintN', { n: Object.keys(selIds).length })
         const selbarEl = selMode ? e('div', { className: 'dsh-notes-selbar' },
             e('span', { className: 'dsh-notes-selbar-n' }, t('sel.selCount', { n: Object.keys(selIds).length })),
             selSysCount() > 0 ? e('span', { className: 'dsh-notes-syswarn', title: t('sys.batchDelWarn', { n: selSysCount() }) }, t('sys.selWarn', { n: selSysCount() })) : null,
-            e('button', { className: 'dsh-notes-dispatch-ok', onClick: openMerge, disabled: Object.keys(selIds).length < 2 }, t('sel.merge')),
+            e('button', { className: 'dsh-notes-dispatch-ok', onClick: openMerge, disabled: Object.keys(selIds).length < 2, title: mergeTip, 'aria-label': mergeTip }, t('sel.merge')),
             e('button', { className: 'dsh-notes-data-danger', onClick: doSelBatchDelete, disabled: Object.keys(selIds).length < 1 || selDelPending }, selDelPending ? t('sel.deleting') : t('common.delete')),
             e('button', { className: 'dsh-notes-dispatch-cancel', onClick: toggleSelMode }, t('common.cancel')))
           : null

@@ -98,6 +98,9 @@ var I18N_ZH = {
   'tree.landingRetry': '重试',
   'sel.selCount': '已选 {n} 条',
   'sel.merge': '合并',
+  /* task-mx29s578：合并钮禁用/启用动态提示键（三端同构） */
+  'sel.mergeNeedTwo': '至少选择两篇笔记才能合并',
+  'sel.mergeHintN': '将所选 {n} 篇合并为一篇',
   'hint.select': '🖱 在右侧正文<b>划选文字松手</b> → 弹出快速记录卡片',
   'hint.drag': '拖笔记 → 文件夹移入 / 拖到根级笔记区移出',
   'hint.folder': '点击展开/折叠 · 右键管理',

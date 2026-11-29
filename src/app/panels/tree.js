@@ -207,7 +207,8 @@ function renderTree() {
   renderSelBar();
 }
 /* 多选操作条：已选 N 条 | [红字 sys 警示] | 合并 | 删除 | 取消（多选态常显于左下角）
-   0.4.3⑥（notes-043-sys-kind）：所选含 kind=sys 系统根笔记时红字警示（豁免面收口；confirm 门槛在 doSelBatchDelete，与 client selbar 同口径） */
+   0.4.3⑥（notes-043-sys-kind）：所选含 kind=sys 系统根笔记时红字警示（豁免面收口；confirm 门槛在 doSelBatchDelete，与 client selbar 同口径）
+   task-mx29s578（n-mx25erk29v8y）：合并禁用/启用缘由随 n 动态切换（title+aria-label 同源，三端同构）；启用逻辑 n<2 不变 */
 function renderSelBar() {
   var n = Object.keys(selIds).length;
   var sysN = 0, byId = {};
@@ -219,6 +220,9 @@ function renderSelBar() {
   $('selSysWarn').textContent = sysN > 0 ? t('sys.selWarn', { n: sysN }) : '';
   $('selSysWarn').title = sysN > 0 ? t('sys.batchDelWarn', { n: sysN }) : '';
   $('selMerge').disabled = n < 2;
+  var mergeTip = n < 2 ? t('sel.mergeNeedTwo') : t('sel.mergeHintN', { n: n });
+  $('selMerge').title = mergeTip;
+  $('selMerge').setAttribute('aria-label', mergeTip);
   $('selDelete').disabled = n < 1;
 }
 /* 树事件委托（挂一次；drag 事件均冒泡） */

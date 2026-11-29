@@ -1551,6 +1551,9 @@ var I18N_ZH = {
   'tree.landingRetry': '重试',
   'sel.selCount': '已选 {n} 条',
   'sel.merge': '合并',
+  /* task-mx29s578：合并钮禁用/启用动态提示键（三端同构） */
+  'sel.mergeNeedTwo': '至少选择两篇笔记才能合并',
+  'sel.mergeHintN': '将所选 {n} 篇合并为一篇',
   'hint.select': '🖱 在右侧正文<b>划选文字松手</b> → 弹出快速记录卡片',
   'hint.drag': '拖笔记 → 文件夹移入 / 拖到根级笔记区移出',
   'hint.folder': '点击展开/折叠 · 右键管理',
@@ -2514,6 +2517,9 @@ var I18N_EN = {
   'tree.landingRetry': 'Retry',
   'sel.selCount': '{n} selected',
   'sel.merge': 'Merge',
+  /* task-mx29s578: dynamic merge-button hint keys (three ends in sync) */
+  'sel.mergeNeedTwo': 'Select at least two notes to merge',
+  'sel.mergeHintN': 'Merge the {n} selected notes into one',
   'hint.select': '🖱 <b>Select text and release</b> in the editor on the right → pop up the quick-capture card',
   'hint.drag': 'Drag a note → onto a folder to move in / onto the root note area to move out',
   'hint.folder': 'Click to expand/collapse · right-click to manage',
@@ -4111,7 +4117,8 @@ function renderTree() {
   renderSelBar();
 }
 /* 多选操作条：已选 N 条 | [红字 sys 警示] | 合并 | 删除 | 取消（多选态常显于左下角）
-   0.4.3⑥（notes-043-sys-kind）：所选含 kind=sys 系统根笔记时红字警示（豁免面收口；confirm 门槛在 doSelBatchDelete，与 client selbar 同口径） */
+   0.4.3⑥（notes-043-sys-kind）：所选含 kind=sys 系统根笔记时红字警示（豁免面收口；confirm 门槛在 doSelBatchDelete，与 client selbar 同口径）
+   task-mx29s578（n-mx25erk29v8y）：合并禁用/启用缘由随 n 动态切换（title+aria-label 同源，三端同构）；启用逻辑 n<2 不变 */
 function renderSelBar() {
   var n = Object.keys(selIds).length;
   var sysN = 0, byId = {};
@@ -4123,6 +4130,9 @@ function renderSelBar() {
   $('selSysWarn').textContent = sysN > 0 ? t('sys.selWarn', { n: sysN }) : '';
   $('selSysWarn').title = sysN > 0 ? t('sys.batchDelWarn', { n: sysN }) : '';
   $('selMerge').disabled = n < 2;
+  var mergeTip = n < 2 ? t('sel.mergeNeedTwo') : t('sel.mergeHintN', { n: n });
+  $('selMerge').title = mergeTip;
+  $('selMerge').setAttribute('aria-label', mergeTip);
   $('selDelete').disabled = n < 1;
 }
 /* 树事件委托（挂一次；drag 事件均冒泡） */

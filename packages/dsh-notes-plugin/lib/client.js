@@ -276,6 +276,9 @@ window.__ModuleLoader__.load({
       'tree.landingRetry': '重试',
       'sel.selCount': '已选 {n} 条',
       'sel.merge': '合并',
+      /* task-mx29s578：合并钮禁用/启用动态提示键（三端同构） */
+      'sel.mergeNeedTwo': '至少选择两篇笔记才能合并',
+      'sel.mergeHintN': '将所选 {n} 篇合并为一篇',
       'hint.select': '🖱 在右侧正文<b>划选文字松手</b> → 弹出快速记录卡片',
       'hint.drag': '拖笔记 → 文件夹移入 / 拖到根级笔记区移出',
       'hint.folder': '点击展开/折叠 · 右键管理',
@@ -1239,6 +1242,9 @@ window.__ModuleLoader__.load({
       'tree.landingRetry': 'Retry',
       'sel.selCount': '{n} selected',
       'sel.merge': 'Merge',
+      /* task-mx29s578: dynamic merge-button hint keys (three ends in sync) */
+      'sel.mergeNeedTwo': 'Select at least two notes to merge',
+      'sel.mergeHintN': 'Merge the {n} selected notes into one',
       'hint.select': '🖱 <b>Select text and release</b> in the editor on the right → pop up the quick-capture card',
       'hint.drag': 'Drag a note → onto a folder to move in / onto the root note area to move out',
       'hint.folder': 'Click to expand/collapse · right-click to manage',
@@ -6167,10 +6173,14 @@ window.__ModuleLoader__.load({
         }
         // 多选操作条（「选择」chip / 右键「合并为一篇」进多选态后浮于侧栏底部）：已选 N 条 | 合并 | 删除 | 取消
         // i18n 覆盖卡F：复用 A/E 卡 sel.selCount/merge、common.delete/cancel、meta.undo 字典；sel.deleting 本卡建
+        // task-mx29s578（反馈 n-mx25erk29v8y）：合并按钮禁用态动态提示——0/1 篇 title+aria-label「至少选择两篇笔记才能合并」，
+        //   ≥2 篇「将所选 N 篇合并为一篇」（sel.mergeNeedTwo/sel.mergeHintN，与 app tree.js/原型三端同构）；
+        //   启用逻辑 disabled: n<2 原样保留（主窗口纠正：非 quick 限定）
+        const mergeTip = Object.keys(selIds).length < 2 ? t('sel.mergeNeedTwo') : t('sel.mergeHintN', { n: Object.keys(selIds).length })
         const selbarEl = selMode ? e('div', { className: 'dsh-notes-selbar' },
             e('span', { className: 'dsh-notes-selbar-n' }, t('sel.selCount', { n: Object.keys(selIds).length })),
             selSysCount() > 0 ? e('span', { className: 'dsh-notes-syswarn', title: t('sys.batchDelWarn', { n: selSysCount() }) }, t('sys.selWarn', { n: selSysCount() })) : null,
-            e('button', { className: 'dsh-notes-dispatch-ok', onClick: openMerge, disabled: Object.keys(selIds).length < 2 }, t('sel.merge')),
+            e('button', { className: 'dsh-notes-dispatch-ok', onClick: openMerge, disabled: Object.keys(selIds).length < 2, title: mergeTip, 'aria-label': mergeTip }, t('sel.merge')),
             e('button', { className: 'dsh-notes-data-danger', onClick: doSelBatchDelete, disabled: Object.keys(selIds).length < 1 || selDelPending }, selDelPending ? t('sel.deleting') : t('common.delete')),
             e('button', { className: 'dsh-notes-dispatch-cancel', onClick: toggleSelMode }, t('common.cancel')))
           : null

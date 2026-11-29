@@ -72,6 +72,29 @@ module.exports = {
       assert(s.indexOf("showToast('已合并所选 ' + ids.length + ' 条', { label: '撤销', fn: doArchiveUndo })") >= 0, pair[0] + ' 合并成功 toast 带撤销')
     }
   })
+  await t('多选「合并」禁用态动态提示（task-mx29s578 / 反馈 n-mx25erk29v8y）：三端 title+aria-label 同构 + i18n 双语有源 + 启用逻辑不变', () => {
+    const zhSrc = fsNative.readFileSync(path.join(DIR, 'src', 'i18n', 'zh.js'), 'utf8')
+    const enSrc = fsNative.readFileSync(path.join(DIR, 'src', 'i18n', 'en.js'), 'utf8')
+    // app（产物口径）：启用逻辑 n<2 原样 + 0/1 篇与 ≥2 篇提示随 n 切换（title + aria-label 同源同挂）
+    assert(appSrc.indexOf("$('selMerge').disabled = n < 2;") >= 0, 'app.html 合并启用逻辑 n<2 禁用原样保留（判定不动）')
+    assert(appSrc.indexOf("var mergeTip = n < 2 ? t('sel.mergeNeedTwo') : t('sel.mergeHintN', { n: n });") >= 0, 'app.html 禁用/启用提示随 n 动态切换（0/1 篇=至少两篇、≥2 篇=将合并 N 篇，走 sel 新字典）')
+    assert(appSrc.indexOf("$('selMerge').title = mergeTip;") >= 0 && appSrc.indexOf("$('selMerge').setAttribute('aria-label', mergeTip);") >= 0, 'app.html title + aria-label 同源同挂（可访问性标签）')
+    // client（开发版 + 发布包）：disabled/title/aria-label 三属性同挂一钮（启用逻辑原式保留）
+    for (const pair of [['client-impl', clientSrc], ['发布包 lib/client.js', clientPkgSrc]]) {
+      assert(pair[1].indexOf("const mergeTip = Object.keys(selIds).length < 2 ? t('sel.mergeNeedTwo') : t('sel.mergeHintN', { n: Object.keys(selIds).length })") >= 0, pair[0] + ' 禁用/启用提示随 n 动态切换（0/1 篇=至少两篇、≥2 篇=将合并 N 篇）')
+      assert(pair[1].indexOf("disabled: Object.keys(selIds).length < 2, title: mergeTip, 'aria-label': mergeTip") >= 0, pair[0] + ' 合并钮 disabled/title/aria-label 三属性同挂（启用逻辑 n<2 原式保留）')
+    }
+    // 原型：同构硬编码中文（原型不双语红线），启用逻辑同款不动
+    assert(protoV2Src.indexOf("var mergeTip = n < 2 ? '至少选择两篇笔记才能合并' : '将所选 ' + n + ' 篇合并为一篇';") >= 0, '原型禁用/启用提示同构（硬编码中文，不双语红线）')
+    assert(protoV2Src.indexOf("$('selMerge').disabled = n < 2;") >= 0 && protoV2Src.indexOf("$('selMerge').title = mergeTip;") >= 0 && protoV2Src.indexOf("$('selMerge').setAttribute('aria-label', mergeTip);") >= 0, '原型 title + aria-label 同源同挂 + 启用逻辑 n<2 保留')
+    // i18n 双语有源：sel.mergeNeedTwo（n<2 缘由）/ sel.mergeHintN（≥2 计数插值；占位符 {n} 双端同形由 68 节守卫锁）
+    assert(zhSrc.indexOf("'sel.mergeNeedTwo': '至少选择两篇笔记才能合并'") >= 0 && zhSrc.indexOf("'sel.mergeHintN': '将所选 {n} 篇合并为一篇'") >= 0, 'zh sel.mergeNeedTwo/mergeHintN 有源')
+    assert(enSrc.indexOf("'sel.mergeNeedTwo': 'Select at least two notes to merge'") >= 0 && enSrc.indexOf("'sel.mergeHintN': 'Merge the {n} selected notes into one'") >= 0, 'en sel.mergeNeedTwo/mergeHintN 有源')
+    // 无 quick 误导（主窗口纠正：真实边界 = 至少两篇，与 quick 归档无关——三端零「quick 组限定」说法）
+    for (const pair of [['app.html', appSrc], ['client-impl', clientSrc], ['发布包 lib/client.js', clientPkgSrc], ['原型', protoV2Src]]) {
+      assert(pair[1].indexOf('仅 quick') < 0 && pair[1].indexOf('quick 组') < 0, pair[0] + ' 无 quick 限定误导文案')
+    }
+  })
   await t('归档/多选样式（styles.css + 发布包 lib/styles.css 同步）', () => {
     const cssDev = fsNative.readFileSync(SRC_STYLES, 'utf8')
     const cssPkg = fsNative.readFileSync(path.join(DIR, 'packages', 'dsh-notes-plugin', 'lib', 'styles.css'), 'utf8')

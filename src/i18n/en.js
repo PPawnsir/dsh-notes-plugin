@@ -98,6 +98,9 @@ var I18N_EN = {
   'tree.landingRetry': 'Retry',
   'sel.selCount': '{n} selected',
   'sel.merge': 'Merge',
+  /* task-mx29s578: dynamic merge-button hint keys (three ends in sync) */
+  'sel.mergeNeedTwo': 'Select at least two notes to merge',
+  'sel.mergeHintN': 'Merge the {n} selected notes into one',
   'hint.select': '🖱 <b>Select text and release</b> in the editor on the right → pop up the quick-capture card',
   'hint.drag': 'Drag a note → onto a folder to move in / onto the root note area to move out',
   'hint.folder': 'Click to expand/collapse · right-click to manage',
