@@ -150,7 +150,7 @@ git tag vX.Y.Z && git push origin main --tags
 gh release create vX.Y.Z --title "vX.Y.Z — <标题>" --notes-file <notes.md>
 ```
 
-`release.yml` 步骤：checkout → setup-node(22) → 校验 tag⇄`package.json` version 一致（不一致 `exit 1`）→ `node scripts/build-dist.cjs`（刷新四产物）→ `node check.js`（全量回归，**e2e 不进发版 lane**）→ 版本已在 npm 则跳过 → `npm publish --provenance --access public`（working-directory=包目录）。`workflow_dispatch` 带 `dry_run` 输入可干跑验证（build + check + `npm publish --dry-run`，不发版）。
+`release.yml` 步骤：checkout → setup-node(22) → `npm ci --ignore-scripts`（干净检出先装 devDependencies——vendor-embedder 要读 package-lock 与根 node_modules；不跑任何原生 lifecycle script）→ 校验 tag⇄`package.json` version 一致（不一致 `exit 1`）→ `node scripts/build-dist.cjs`（刷新四产物）→ `node check.js`（全量回归，**e2e 不进发版 lane**）→ 版本已在 npm 则跳过 → `npm publish --provenance --access public`（working-directory=包目录）。`workflow_dispatch` 带 `dry_run` 输入可干跑验证（build + check + `npm publish --dry-run`，不发版）。
 
 几个已知的坑：
 
@@ -249,7 +249,7 @@ P1+P2 模块化落地后，一切改动都在 `src/**` 模块源上进行，**�
 测试套件为模块化结构：`check.js`（runner：模式解析/CORE 名单/节注册表/总结）+ `check/helpers.cjs`（共享设施）+ `check/discover.cjs`（节注册自动发现，0.4.6-I）+ `check/sections/*.cjs`（节断言体，自动发现注册、零改动 check.js）。断言总数随版本演进（拆分自原单文件时逐字节迁移，语义零变化；最新数以全量运行输出为准）。
 
 ```bash
-node check.js                 # 全量回归（默认，1335 条；verifier/发布前用）
+node check.js                 # 全量回归（默认，1337 条；verifier/发布前用）
 node check.js --core          # 核心快检：226 条主链路代表性断言，秒级（worker 自测用）；也可用 CHECK_CORE=1
 node check.js --only=39,42    # 分节运行：只执行选中节的断言（逗号分隔节号或节名前缀）；也可用 CHECK_ONLY=39,42
 node check.js --core --only=40  # 可组合：选中节内再按 CORE 名单过滤（此时名单命中校验自动跳过）
