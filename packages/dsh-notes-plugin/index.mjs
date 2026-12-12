@@ -5151,6 +5151,21 @@ function parseSecretSpans(body) {
     // 已知局限：插件重载/宿主重启期间错过的 idle 无事件回执（由保底联动或手动「标记完成」兜底）。
     // 单条派发完成判定：dispatchStatus==='done' 或存量 done===true（0.2.0 前记录只有 done 字段，向后兼容）
     function isDispatchDone(d) { return !!(d && (d.dispatchStatus === 'done' || d.done === true)) }
+    // 终态判定独立于“完成”语义：error 不是 done，但同样不得被后续 idle/resolved 自动回执覆盖。
+    // 保留 isDispatchDone 原口径供 client 徽章与存量断言使用；只有 host 开放条目扫描改用 terminal。
+    function isDispatchTerminal(d) { return !!(d && (isDispatchDone(d) || d.dispatchStatus === 'error' || d.receipt === 'error')) }
+    // agent/error 原始 error 通常是 HarnessError/LlmError（code + message）；兼容 failure 与 NO_ADAPTER 前缀形态。
+    // message 只保留首行并限长：错误观察面不复制多行堆栈/请求正文，code 同样收敛为短单行机器字段。
+    const DISPATCH_ERROR_MESSAGE_MAX = 240
+    function _dispatchErrorInfo(payload) {
+      const raw = payload && payload.error
+      const failure = raw && raw.failure
+      let message = String((raw && raw.message) || (failure && failure.message) || raw || 'unknown').split(/\r\n|\r|\n/, 1)[0].trim()
+      if (message.length > DISPATCH_ERROR_MESSAGE_MAX) message = message.slice(0, DISPATCH_ERROR_MESSAGE_MAX) + '…'
+      let code = String((raw && raw.code) || (failure && failure.code) || '').replace(/[\r\n]+/g, ' ').trim()
+      if (!code) { const m = message.match(/^([A-Z][A-Z0-9_]{1,63}):/); code = m ? m[1] : 'UNKNOWN' }
+      return { code: code.slice(0, 64), message: message || 'unknown' }
+    }
     // 快 idle 可疑阈值（notes-066-dispatch-fastidle）：idle 回执时长 = doneAt - 派发 at，低于此值标 receipt='idle-fast'（+fastIdle/idleMs 结构化字段）。
     //   依据：真实派发轮（消息投递 → 目标会话唤醒处理 → 静止转 idle）不可能 60s 内闭环——10-23 看板巡检轮实证静默蒸发假阳性（派发 → 6 秒 idle 回执 done 零产出）。
     //   标注 ≠ 拦截：真秒回场景（目标会话已死立即 idle 等）照常闭合、只是可疑可见；仅 idle 通道参与（resolved 保底/manual 手动不标）。阈值可调——调参先核本注释依据。
@@ -5165,7 +5180,7 @@ function parseSecretSpans(body) {
       const nowMs = Date.parse(now)
       for (let i = 0; i < ds.length; i++) {
         const d = ds[i]
-        if (isDispatchDone(d)) continue
+        if (isDispatchTerminal(d)) continue
         if (onlySessionId && (!d || d.sessionId !== onlySessionId)) continue
         let r = receipt || 'manual'
         let fast = null
@@ -5196,6 +5211,50 @@ function parseSecretSpans(body) {
           await _schedRunLogAppend(n, closedDs)   // 0.4.4-A 起全笔记生效·三表归一（内部全量吞异常；源笔记正文零改动红线不破）
         }
       }
+    }
+    // agent/error 终态落库：只处理目标会话的开放条目；done=false + dispatchStatus/receipt=error + 双时间戳 + 结构化 error。
+    // error 条目随后被 isDispatchTerminal 拦截，紧随其后的 agent/status idle 不会再把它翻成 done。
+    function _failOpenDispatches(note, sid, info, out) {
+      const ds = note.dispatches || []
+      const now = new Date().toISOString()
+      let failed = 0
+      for (let i = 0; i < ds.length; i++) {
+        const d = ds[i]
+        if (isDispatchTerminal(d) || !d || d.sessionId !== sid) continue
+        ds[i] = Object.assign({}, d, {
+          done: false, dispatchStatus: 'error', receipt: 'error', doneAt: now, errorAt: now,
+          error: { code: info.code, message: info.message }
+        })
+        if (out) out.push(ds[i])
+        failed++
+      }
+      if (failed) note.dispatches = ds
+      return failed
+    }
+    async function _errorDispatchesForSession(sid, info) {
+      const all = await _list()
+      for (const n of all) {
+        if (!n || n.deleted || n.tombstoned || !(n.dispatches || []).length) continue
+        const failedDs = []
+        if (_failOpenDispatches(n, sid, info, failedDs) <= 0) continue
+        // 仅当本轮错误对应调度 lastRun.receiptId 时更新 lastError；lastRun sent/queued 与 receiptId 原样保留。
+        const receiptId = n.schedule && n.schedule.lastRun && n.schedule.lastRun.receiptId
+        const matched = receiptId && failedDs.filter(function (d) { return d.msgId === receiptId })[0]
+        if (matched) {
+          n.schedule = Object.assign({}, n.schedule, { lastError: { at: matched.errorAt, code: info.code, message: info.message, receiptId: receiptId } })
+        }
+        n.updatedAt = new Date().toISOString()
+        try { await persistNote(n, { history: false }) } catch (e) { console.error('notes: dispatch error persist failed', n.id, e) }
+        await _schedRunLogAppend(n, failedDs)
+      }
+    }
+    // error → idle 是同一 driver 边界连续发出的同步事件；统一排队保证 error 先落终态，idle 后扫描。
+    // 链尾吞错防一次回执故障毒死后续事件；调用方仍可对当次 run 记录 console.error。
+    let dispatchReceiptChain = Promise.resolve()
+    function _queueDispatchReceipt(work) {
+      const run = dispatchReceiptChain.then(work, work)
+      dispatchReceiptChain = run.catch(function () {})
+      return run
     }
     // ---- rc.5 诊断探针 + 防御性修复（notes-069-rc5-receipt-diag）----
     // 诊断探针 /* DIAG rc.5 */：订阅与事件现场写 NOTES_DIR 下 _dispatch-diag.log（单行 JSON 追加、200 行自动截断防膨胀）。
@@ -5237,7 +5296,7 @@ function parseSecretSpans(body) {
       const idleCache = {}   // sid → 是否已确认 idle（同轮多笔记去重查证）
       for (const n of all) {
         if (!n || n.deleted || n.tombstoned) continue
-        const open = (n.dispatches || []).filter(function (d) { return !isDispatchDone(d) && d && d.sessionId })
+        const open = (n.dispatches || []).filter(function (d) { return !isDispatchTerminal(d) && d && d.sessionId })
         if (!open.length) continue
         const sids = []
         for (const d of open) { if (sids.indexOf(d.sessionId) < 0) sids.push(d.sessionId) }
@@ -5275,12 +5334,26 @@ function parseSecretSpans(body) {
               _dispatchIdleFallback()
               return
             }
-            _receiptDispatchesForSession(sid).catch((e) => { console.error('notes: dispatch receipt failed', e) })
+            _queueDispatchReceipt(function () { return _receiptDispatchesForSession(sid) }).catch((e) => { console.error('notes: dispatch receipt failed', e) })
           } catch (e) { /* DIAG rc.5 */ _dispatchDiag({ ev: 'handler-error', err: String(e) }) }
         })
         /* DIAG rc.5 */ _dispatchDiag({ ev: 'subscribed', ok: typeof offDispatchStatus === 'function' })
         if (typeof offDispatchStatus === 'function') disposers.push(offDispatchStatus)
       } catch (e) { /* DIAG rc.5 */ _dispatchDiag({ ev: 'subscribe-failed', err: String(e) }) }
+      // agent/error 是 turn/end reason=error 的最终失败边界；订阅独立 try，status 订阅异常不拖累错误可见性。
+      try {
+        const offDispatchError = ctx.on('agent/error', (payload) => {
+          try {
+            if (!payload) return
+            const sid = _dispatchSidFromPayload(payload)
+            if (!sid) { /* DIAG rc.5 */ _dispatchDiag({ ev: 'error-no-sid', payloadKeys: Object.keys(payload) }); return }
+            const info = _dispatchErrorInfo(payload)
+            /* DIAG rc.5 */ _dispatchDiag({ ev: 'error', agentId: sid, code: info.code })
+            _queueDispatchReceipt(function () { return _errorDispatchesForSession(sid, info) }).catch((e) => { console.error('notes: dispatch error receipt failed', e) })
+          } catch (e) { /* DIAG rc.5 */ _dispatchDiag({ ev: 'error-handler-error', err: String(e) }) }
+        })
+        if (typeof offDispatchError === 'function') disposers.push(offDispatchError)
+      } catch (e) { /* DIAG rc.5 */ _dispatchDiag({ ev: 'error-subscribe-failed', err: String(e) }) }
     }
     // ==== dispatch-loop END ====
 
@@ -5863,8 +5936,8 @@ function parseSecretSpans(body) {
     //   front-matter 软链存其 id；
     //   回执落盘时机（idle 事件 / resolved 保底 / 手动标记完成三通道共用）懒创建并追加条目；条目倒序（最新在前）≤50 裁尾；
     //   幂等：同 msgId（=lastRun.receiptId）条目已存在跳过；删除约定不级联删 runLog（留档）。
-    // 0.4.4-A 行型三族：📤 派发行（_dispatch 成功即落——派发历史笔记化）/ 📥 回执行（idle/resolved 真实回执）/ ✅ 人工闭环行
-    //   （_dispatchDone 手动标记）；dispatches[] 数组与 dispatchStatus 状态机零改动（结构化状态给闭环逻辑，笔记行给人读——双载体正交）。
+    // 行型四族：📤 派发行（_dispatch 成功即落）/ 📥 回执行（idle/resolved）/ ✅ 人工闭环行（_dispatchDone）/
+    //   ❌ 错误回执行（agent/error，code + 首行限长 message）；dispatches[] 存结构化状态，笔记行给人读——双载体正交。
     // 写入纪律：runLog 笔记创建/追加与 runLog 软链回写都是机器自动产物——persistNote { history:false } 不产生历史快照；
     //   软链回写直改 schedule/runLog 不经 _update 声明闸门（避免目标存活等声明校验阻塞回执链路；声明改写时 runLog 由 _schedValidateWrite 延续存量）。
     // 序位：本块跨模块调用点（dispatch.js/notes.js）经函数声明提升在运行期引用，apply 执行期零触碰，无 TDZ 风险（同 _schedValidateWrite 先例）。
@@ -5872,7 +5945,7 @@ function parseSecretSpans(body) {
     const SCHED_RUNLOG_HEAD = '## 执行记录（自动）'     // runLog 笔记正文的自动管理节标题
     const EXEC_LOG_FOLDER_NAME = '执行记录'             // 0.4.4-A 设计修正：伴生笔记专用文件夹（懒创建 ensure folders.json 条目；严禁复用「工作日志」夹）
     // 说明块（预设首行，RootNote pre 区逐字节保留）：机器托管声明 + kind=log 用途 + 行型契约 + 可编辑边界
-    const EXEC_LOG_GUIDE = '机器托管笔记（请勿手动清理，由派发管线维护）：本笔记 = 派发源笔记的执行记录（0.4.4-A 三表归一：派发历史/调度回执/执行记录同一篇；kind=log 工作日志型——注入硬关天然适用，回执永不进系统提示）。行型：📤 派发（带（下次活动送达）后缀 = 休眠会话排队送达，0.4.4-B）/ 📥 回执（idle·⚠ Ns 秒回 = 快 idle 可疑标注·静默蒸发预警，notes-066）/ ✅ 人工闭环；可直接编辑备注，请保持条目行首 `- 📤/📥/✅` 结构。\n\n'
+    const EXEC_LOG_GUIDE = '机器托管笔记（请勿手动清理，由派发管线维护）：本笔记 = 派发源笔记的执行记录（0.4.4-A 三表归一：派发历史/调度回执/执行记录同一篇；kind=log 工作日志型——注入硬关天然适用，回执永不进系统提示）。行型：📤 派发（带（下次活动送达）后缀 = 休眠会话排队送达，0.4.4-B）/ 📥 回执（idle·⚠ Ns 秒回 = 快 idle 可疑标注·静默蒸发预警，notes-066）/ ✅ 人工闭环 / ❌ 错误回执（code + 单行截断 message）；可直接编辑备注，请保持条目行首 `- 📤/📥/✅/❌` 结构。\n\n'
     // 条目时间戳：ISO → 本地 YYYY-MM-DD HH:MM（人读优先；与调度 at 声明同口径的本地墙钟语义）
     function schedRunLogTs(iso) {
       const ms = Date.parse(iso || '')
@@ -5895,6 +5968,12 @@ function parseSecretSpans(body) {
     //   静默蒸发假阳性变可见；idleMs 缺失（存量/异常）降级「idle·⚠ 秒回」。行尾 msgId 幂等键位不动；结构化 fastIdle/idleMs 在 dispatches[] 条目上。
     //   文案为 host 侧机器日志（同「回执（idle）」先例），不进 i18n 双语面。
     function schedRunLogLine(d) {
+      if (d.receipt === 'error') {
+        const err = d.error || {}
+        const code = String(err.code || 'UNKNOWN').replace(/[\r\n]+/g, ' ').trim()
+        const message = String(err.message || 'unknown').replace(/[\r\n]+/g, ' ').trim()
+        return '- ❌ ' + schedRunLogTs(d.errorAt || d.doneAt) + ' · 回执（error）· → ' + (d.sessionName || shortSid(d.sessionId) || '?') + ' · ' + d.msgId + ' · ' + code + ': ' + message
+      }
       let rc = d.receipt || 'manual'
       if (rc === 'idle-fast') rc = 'idle·⚠' + (isFinite(d.idleMs) ? ' ' + Math.max(0, Math.round(d.idleMs / 1000)) + 's' : '') + ' 秒回'
       return '- ' + (d.receipt === 'manual' ? '✅' : '📥') + ' ' + schedRunLogTs(d.doneAt) + ' · 回执（' + rc + '）· → ' + (d.sessionName || shortSid(d.sessionId) || '?') + ' · ' + d.msgId
@@ -5970,8 +6049,8 @@ function parseSecretSpans(body) {
         })
       } catch (e) { return '' }
     }
-    // 执行记录落盘挂钩（0.4.4-A 起全笔记生效·三表归一；四通道共用：dispatch.js _dispatch 派发 📤 / _receiptDispatchesForSession
-    //   idle 事件 📥 / _dispatchDone 手动标记 ✅ / notes.js _update resolved 保底 📥）。
+    // 执行记录落盘挂钩（0.4.4-A 起全笔记生效·三表归一；五通道共用：dispatch.js _dispatch 派发 📤 / _receiptDispatchesForSession
+    //   idle 事件 📥 / _errorDispatchesForSession 错误终态 ❌ / _dispatchDone 手动标记 ✅ / notes.js _update resolved 保底 📥）。
     //   软链空/失效 → 懒创建执行记录笔记并回写软链；条目追加幂等；异常全量吞掉——执行记录是观察面产物，任何故障绝不扩散派发/回执主链路。
     async function _schedRunLogAppend(note, entries) {
       try {

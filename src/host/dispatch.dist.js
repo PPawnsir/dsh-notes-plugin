@@ -274,6 +274,21 @@
     // 已知局限：插件重载/宿主重启期间错过的 idle 无事件回执（由保底联动或手动「标记完成」兜底）。
     // 单条派发完成判定：dispatchStatus==='done' 或存量 done===true（0.2.0 前记录只有 done 字段，向后兼容）
     function isDispatchDone(d) { return !!(d && (d.dispatchStatus === 'done' || d.done === true)) }
+    // 终态判定独立于“完成”语义：error 不是 done，但同样不得被后续 idle/resolved 自动回执覆盖。
+    // 保留 isDispatchDone 原口径供 client 徽章与存量断言使用；只有 host 开放条目扫描改用 terminal。
+    function isDispatchTerminal(d) { return !!(d && (isDispatchDone(d) || d.dispatchStatus === 'error' || d.receipt === 'error')) }
+    // agent/error 原始 error 通常是 HarnessError/LlmError（code + message）；兼容 failure 与 NO_ADAPTER 前缀形态。
+    // message 只保留首行并限长：错误观察面不复制多行堆栈/请求正文，code 同样收敛为短单行机器字段。
+    const DISPATCH_ERROR_MESSAGE_MAX = 240
+    function _dispatchErrorInfo(payload) {
+      const raw = payload && payload.error
+      const failure = raw && raw.failure
+      let message = String((raw && raw.message) || (failure && failure.message) || raw || 'unknown').split(/\r\n|\r|\n/, 1)[0].trim()
+      if (message.length > DISPATCH_ERROR_MESSAGE_MAX) message = message.slice(0, DISPATCH_ERROR_MESSAGE_MAX) + '…'
+      let code = String((raw && raw.code) || (failure && failure.code) || '').replace(/[\r\n]+/g, ' ').trim()
+      if (!code) { const m = message.match(/^([A-Z][A-Z0-9_]{1,63}):/); code = m ? m[1] : 'UNKNOWN' }
+      return { code: code.slice(0, 64), message: message || 'unknown' }
+    }
     // 快 idle 可疑阈值（notes-066-dispatch-fastidle）：idle 回执时长 = doneAt - 派发 at，低于此值标 receipt='idle-fast'（+fastIdle/idleMs 结构化字段）。
     //   依据：真实派发轮（消息投递 → 目标会话唤醒处理 → 静止转 idle）不可能 60s 内闭环——10-23 看板巡检轮实证静默蒸发假阳性（派发 → 6 秒 idle 回执 done 零产出）。
     //   标注 ≠ 拦截：真秒回场景（目标会话已死立即 idle 等）照常闭合、只是可疑可见；仅 idle 通道参与（resolved 保底/manual 手动不标）。阈值可调——调参先核本注释依据。
@@ -288,7 +303,7 @@
       const nowMs = Date.parse(now)
       for (let i = 0; i < ds.length; i++) {
         const d = ds[i]
-        if (isDispatchDone(d)) continue
+        if (isDispatchTerminal(d)) continue
         if (onlySessionId && (!d || d.sessionId !== onlySessionId)) continue
         let r = receipt || 'manual'
         let fast = null
@@ -319,6 +334,50 @@
           await _schedRunLogAppend(n, closedDs)   // 0.4.4-A 起全笔记生效·三表归一（内部全量吞异常；源笔记正文零改动红线不破）
         }
       }
+    }
+    // agent/error 终态落库：只处理目标会话的开放条目；done=false + dispatchStatus/receipt=error + 双时间戳 + 结构化 error。
+    // error 条目随后被 isDispatchTerminal 拦截，紧随其后的 agent/status idle 不会再把它翻成 done。
+    function _failOpenDispatches(note, sid, info, out) {
+      const ds = note.dispatches || []
+      const now = new Date().toISOString()
+      let failed = 0
+      for (let i = 0; i < ds.length; i++) {
+        const d = ds[i]
+        if (isDispatchTerminal(d) || !d || d.sessionId !== sid) continue
+        ds[i] = Object.assign({}, d, {
+          done: false, dispatchStatus: 'error', receipt: 'error', doneAt: now, errorAt: now,
+          error: { code: info.code, message: info.message }
+        })
+        if (out) out.push(ds[i])
+        failed++
+      }
+      if (failed) note.dispatches = ds
+      return failed
+    }
+    async function _errorDispatchesForSession(sid, info) {
+      const all = await _list()
+      for (const n of all) {
+        if (!n || n.deleted || n.tombstoned || !(n.dispatches || []).length) continue
+        const failedDs = []
+        if (_failOpenDispatches(n, sid, info, failedDs) <= 0) continue
+        // 仅当本轮错误对应调度 lastRun.receiptId 时更新 lastError；lastRun sent/queued 与 receiptId 原样保留。
+        const receiptId = n.schedule && n.schedule.lastRun && n.schedule.lastRun.receiptId
+        const matched = receiptId && failedDs.filter(function (d) { return d.msgId === receiptId })[0]
+        if (matched) {
+          n.schedule = Object.assign({}, n.schedule, { lastError: { at: matched.errorAt, code: info.code, message: info.message, receiptId: receiptId } })
+        }
+        n.updatedAt = new Date().toISOString()
+        try { await persistNote(n, { history: false }) } catch (e) { console.error('notes: dispatch error persist failed', n.id, e) }
+        await _schedRunLogAppend(n, failedDs)
+      }
+    }
+    // error → idle 是同一 driver 边界连续发出的同步事件；统一排队保证 error 先落终态，idle 后扫描。
+    // 链尾吞错防一次回执故障毒死后续事件；调用方仍可对当次 run 记录 console.error。
+    let dispatchReceiptChain = Promise.resolve()
+    function _queueDispatchReceipt(work) {
+      const run = dispatchReceiptChain.then(work, work)
+      dispatchReceiptChain = run.catch(function () {})
+      return run
     }
     // ---- rc.5 诊断探针 + 防御性修复（notes-069-rc5-receipt-diag）----
     // 诊断探针 /* DIAG rc.5 */：订阅与事件现场写 NOTES_DIR 下 _dispatch-diag.log（单行 JSON 追加、200 行自动截断防膨胀）。
@@ -360,7 +419,7 @@
       const idleCache = {}   // sid → 是否已确认 idle（同轮多笔记去重查证）
       for (const n of all) {
         if (!n || n.deleted || n.tombstoned) continue
-        const open = (n.dispatches || []).filter(function (d) { return !isDispatchDone(d) && d && d.sessionId })
+        const open = (n.dispatches || []).filter(function (d) { return !isDispatchTerminal(d) && d && d.sessionId })
         if (!open.length) continue
         const sids = []
         for (const d of open) { if (sids.indexOf(d.sessionId) < 0) sids.push(d.sessionId) }
@@ -398,12 +457,26 @@
               _dispatchIdleFallback()
               return
             }
-            _receiptDispatchesForSession(sid).catch((e) => { console.error('notes: dispatch receipt failed', e) })
+            _queueDispatchReceipt(function () { return _receiptDispatchesForSession(sid) }).catch((e) => { console.error('notes: dispatch receipt failed', e) })
           } catch (e) { /* DIAG rc.5 */ _dispatchDiag({ ev: 'handler-error', err: String(e) }) }
         })
         /* DIAG rc.5 */ _dispatchDiag({ ev: 'subscribed', ok: typeof offDispatchStatus === 'function' })
         if (typeof offDispatchStatus === 'function') disposers.push(offDispatchStatus)
       } catch (e) { /* DIAG rc.5 */ _dispatchDiag({ ev: 'subscribe-failed', err: String(e) }) }
+      // agent/error 是 turn/end reason=error 的最终失败边界；订阅独立 try，status 订阅异常不拖累错误可见性。
+      try {
+        const offDispatchError = ctx.on('agent/error', (payload) => {
+          try {
+            if (!payload) return
+            const sid = _dispatchSidFromPayload(payload)
+            if (!sid) { /* DIAG rc.5 */ _dispatchDiag({ ev: 'error-no-sid', payloadKeys: Object.keys(payload) }); return }
+            const info = _dispatchErrorInfo(payload)
+            /* DIAG rc.5 */ _dispatchDiag({ ev: 'error', agentId: sid, code: info.code })
+            _queueDispatchReceipt(function () { return _errorDispatchesForSession(sid, info) }).catch((e) => { console.error('notes: dispatch error receipt failed', e) })
+          } catch (e) { /* DIAG rc.5 */ _dispatchDiag({ ev: 'error-handler-error', err: String(e) }) }
+        })
+        if (typeof offDispatchError === 'function') disposers.push(offDispatchError)
+      } catch (e) { /* DIAG rc.5 */ _dispatchDiag({ ev: 'error-subscribe-failed', err: String(e) }) }
     }
     // ==== dispatch-loop END ====
 

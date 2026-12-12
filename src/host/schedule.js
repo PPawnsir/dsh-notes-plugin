@@ -551,8 +551,8 @@
     //   front-matter 软链存其 id；
     //   回执落盘时机（idle 事件 / resolved 保底 / 手动标记完成三通道共用）懒创建并追加条目；条目倒序（最新在前）≤50 裁尾；
     //   幂等：同 msgId（=lastRun.receiptId）条目已存在跳过；删除约定不级联删 runLog（留档）。
-    // 0.4.4-A 行型三族：📤 派发行（_dispatch 成功即落——派发历史笔记化）/ 📥 回执行（idle/resolved 真实回执）/ ✅ 人工闭环行
-    //   （_dispatchDone 手动标记）；dispatches[] 数组与 dispatchStatus 状态机零改动（结构化状态给闭环逻辑，笔记行给人读——双载体正交）。
+    // 行型四族：📤 派发行（_dispatch 成功即落）/ 📥 回执行（idle/resolved）/ ✅ 人工闭环行（_dispatchDone）/
+    //   ❌ 错误回执行（agent/error，code + 首行限长 message）；dispatches[] 存结构化状态，笔记行给人读——双载体正交。
     // 写入纪律：runLog 笔记创建/追加与 runLog 软链回写都是机器自动产物——persistNote { history:false } 不产生历史快照；
     //   软链回写直改 schedule/runLog 不经 _update 声明闸门（避免目标存活等声明校验阻塞回执链路；声明改写时 runLog 由 _schedValidateWrite 延续存量）。
     // 序位：本块跨模块调用点（dispatch.js/notes.js）经函数声明提升在运行期引用，apply 执行期零触碰，无 TDZ 风险（同 _schedValidateWrite 先例）。
@@ -560,7 +560,7 @@
     const SCHED_RUNLOG_HEAD = '## 执行记录（自动）'     // runLog 笔记正文的自动管理节标题
     const EXEC_LOG_FOLDER_NAME = '执行记录'             // 0.4.4-A 设计修正：伴生笔记专用文件夹（懒创建 ensure folders.json 条目；严禁复用「工作日志」夹）
     // 说明块（预设首行，RootNote pre 区逐字节保留）：机器托管声明 + kind=log 用途 + 行型契约 + 可编辑边界
-    const EXEC_LOG_GUIDE = '机器托管笔记（请勿手动清理，由派发管线维护）：本笔记 = 派发源笔记的执行记录（0.4.4-A 三表归一：派发历史/调度回执/执行记录同一篇；kind=log 工作日志型——注入硬关天然适用，回执永不进系统提示）。行型：📤 派发（带（下次活动送达）后缀 = 休眠会话排队送达，0.4.4-B）/ 📥 回执（idle·⚠ Ns 秒回 = 快 idle 可疑标注·静默蒸发预警，notes-066）/ ✅ 人工闭环；可直接编辑备注，请保持条目行首 `- 📤/📥/✅` 结构。\n\n'
+    const EXEC_LOG_GUIDE = '机器托管笔记（请勿手动清理，由派发管线维护）：本笔记 = 派发源笔记的执行记录（0.4.4-A 三表归一：派发历史/调度回执/执行记录同一篇；kind=log 工作日志型——注入硬关天然适用，回执永不进系统提示）。行型：📤 派发（带（下次活动送达）后缀 = 休眠会话排队送达，0.4.4-B）/ 📥 回执（idle·⚠ Ns 秒回 = 快 idle 可疑标注·静默蒸发预警，notes-066）/ ✅ 人工闭环 / ❌ 错误回执（code + 单行截断 message）；可直接编辑备注，请保持条目行首 `- 📤/📥/✅/❌` 结构。\n\n'
     // 条目时间戳：ISO → 本地 YYYY-MM-DD HH:MM（人读优先；与调度 at 声明同口径的本地墙钟语义）
     function schedRunLogTs(iso) {
       const ms = Date.parse(iso || '')
@@ -583,6 +583,12 @@
     //   静默蒸发假阳性变可见；idleMs 缺失（存量/异常）降级「idle·⚠ 秒回」。行尾 msgId 幂等键位不动；结构化 fastIdle/idleMs 在 dispatches[] 条目上。
     //   文案为 host 侧机器日志（同「回执（idle）」先例），不进 i18n 双语面。
     function schedRunLogLine(d) {
+      if (d.receipt === 'error') {
+        const err = d.error || {}
+        const code = String(err.code || 'UNKNOWN').replace(/[\r\n]+/g, ' ').trim()
+        const message = String(err.message || 'unknown').replace(/[\r\n]+/g, ' ').trim()
+        return '- ❌ ' + schedRunLogTs(d.errorAt || d.doneAt) + ' · 回执（error）· → ' + (d.sessionName || shortSid(d.sessionId) || '?') + ' · ' + d.msgId + ' · ' + code + ': ' + message
+      }
       let rc = d.receipt || 'manual'
       if (rc === 'idle-fast') rc = 'idle·⚠' + (isFinite(d.idleMs) ? ' ' + Math.max(0, Math.round(d.idleMs / 1000)) + 's' : '') + ' 秒回'
       return '- ' + (d.receipt === 'manual' ? '✅' : '📥') + ' ' + schedRunLogTs(d.doneAt) + ' · 回执（' + rc + '）· → ' + (d.sessionName || shortSid(d.sessionId) || '?') + ' · ' + d.msgId
@@ -658,8 +664,8 @@
         })
       } catch (e) { return '' }
     }
-    // 执行记录落盘挂钩（0.4.4-A 起全笔记生效·三表归一；四通道共用：dispatch.js _dispatch 派发 📤 / _receiptDispatchesForSession
-    //   idle 事件 📥 / _dispatchDone 手动标记 ✅ / notes.js _update resolved 保底 📥）。
+    // 执行记录落盘挂钩（0.4.4-A 起全笔记生效·三表归一；五通道共用：dispatch.js _dispatch 派发 📤 / _receiptDispatchesForSession
+    //   idle 事件 📥 / _errorDispatchesForSession 错误终态 ❌ / _dispatchDone 手动标记 ✅ / notes.js _update resolved 保底 📥）。
     //   软链空/失效 → 懒创建执行记录笔记并回写软链；条目追加幂等；异常全量吞掉——执行记录是观察面产物，任何故障绝不扩散派发/回执主链路。
     async function _schedRunLogAppend(note, entries) {
       try {

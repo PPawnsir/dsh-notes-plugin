@@ -55,6 +55,8 @@ const CORE = new Set([
   'notes-dispatch-done 标记完成停止注入',
   '保底联动：notes-update 置 resolved 自动回执全部未闭环派发',
   '事件回执：agent/status idle → 该会话未闭环派发 dispatchStatus=done（receipt=idle-fast 快标注）',
+  'agent/error 终态：done=false/status=error + 后续 idle 不覆盖 + runLog/lastError 可见',
+  'agent/error 后正常 idle/resolved/manual 语义不回归',
   'notes-quick-instruct LLM 解析失败回退等价 notes-quick',
   'index.mjs 可被 ESM import（语法 + 顶层无副作用）',
   'harness 缺失时兜底：3 条路由（RPC + 全窗口页面 + 资产）+ ctx.tools 3 工具 + 约定注入 order130（单一 context：目录段并入）',
@@ -296,6 +298,126 @@ const ONLY_MODE = ONLY.length > 0
 // 红线：节执行顺序零容忍漂移——落地时已用一次性对照脚本断言自动发现序列 ≡ 原硬编码 114 节清单逐位一致
 // （唯一漂移点：35 序号撞车对，以改名 35-5-img-path-hint.cjs 消化，未静默换序）。CORE 名单保留在本文件（改动频率低，不构成锁点）。
 const SECTIONS = require('./check/discover.cjs').discoverSections(H.path.join(__dirname, 'check', 'sections'))
+
+// 143. agent/error 最终失败回执（本卡 touches 仅含 runner，故节体内联；自动发现节文件保持零新增）。
+SECTIONS.push({
+  id: '143',
+  title: '143. agent/error 最终失败回执（错误终态不被 idle 覆盖）',
+  async run(H, S) {
+    const { t, section, assert, hostSrc, indexSrc } = H
+    const { handlers, evtListeners, liveAgent, createdAgents } = S
+    const LIVE_SID = liveAgent.id
+    const flush = () => new Promise(r => setTimeout(r, 120))
+    const fireError = (error, agent) => { for (const fn of evtListeners['agent/error'] || []) fn({ agent: agent || liveAgent, turn: 82, step: 1, error }) }
+    const fireIdle = (agent) => { for (const fn of evtListeners['agent/status'] || []) fn({ agent: agent || liveAgent, status: 'idle' }) }
+    section('143. agent/error 最终失败回执（错误终态不被 idle 覆盖）')
+    for (let i = 0; i < 40; i++) {
+      const probe = await handlers['notes-schedule-eval']({ now: '2020-01-01T00:00:00.000Z' })
+      if (probe && !probe.skipped) break
+      await new Promise(r => setTimeout(r, 50))
+    }
+
+    await t('agent/error 终态：done=false/status=error + 后续 idle 不覆盖 + runLog/lastError 可见', async () => {
+      assert((evtListeners['agent/error'] || []).length >= 1, 'host 应订阅 agent/error（实得 ' + (evtListeners['agent/error'] || []).length + '）')
+      const c = await handlers['notes-create']({ title: '定时 错误回执143', body: '巡检正文143', kind: 'todo', contractType: 'dispatch-schedule', schedule: { every: '3d', target: LIVE_SID } })
+      assert(c && c.id && !c.error, '创建调度约定成功：' + JSON.stringify(c))
+      const ev = await handlers['notes-schedule-eval']({ now: new Date(Date.now() + 4 * 86400000).toISOString() })
+      assert(ev && ev.fired >= 1 && !ev.error, '到期触发成功：' + JSON.stringify(ev))
+      const before = await handlers['notes-get']({ id: c.id })
+      const receiptId = before.note.schedule.lastRun.receiptId
+      const runLogId = before.note.schedule.runLog
+      assert(receiptId && runLogId, '派发 receiptId 与 runLog 软链已登记')
+      const error = new Error('no adapter registered for provider "gsmoma"')
+      error.code = 'NO_ADAPTER'
+      fireError(error)
+      fireIdle()  // 与 driver finally 一致：error 后同步紧跟 idle，排队必须保证 error 先落终态
+      await flush()
+      const failed = await handlers['notes-get']({ id: c.id })
+      const d = failed.note.dispatches.filter(x => x.msgId === receiptId)[0]
+      assert(d && d.done === false && d.dispatchStatus === 'error' && d.receipt === 'error', '错误不得 done=true：' + JSON.stringify(d))
+      assert(d.doneAt && d.errorAt && d.error && d.error.code === 'NO_ADAPTER' && d.error.message.indexOf('no adapter registered') >= 0, 'doneAt/errorAt/error{code,message} 结构化可见')
+      assert.strictEqual(failed.note.schedule.lastRun.status, 'sent', 'lastRun sent 原义保留')
+      assert.strictEqual(failed.note.schedule.lastRun.receiptId, receiptId, 'lastRun.receiptId 保留')
+      const le = failed.note.schedule.lastError
+      assert(le && le.code === 'NO_ADAPTER' && le.receiptId === receiptId && le.message.indexOf('no adapter registered') >= 0 && le.at, 'schedule.lastError 可见且关联 receiptId：' + JSON.stringify(le))
+      const rl = await handlers['notes-get']({ id: runLogId })
+      assert(rl.note.body.indexOf('- ❌ ') >= 0 && rl.note.body.indexOf(receiptId) >= 0 && rl.note.body.indexOf('NO_ADAPTER: no adapter registered') >= 0, '执行记录含 ❌ + msgId + code/message')
+      fireIdle(); await flush()
+      const after = await handlers['notes-get']({ id: c.id })
+      assert.deepStrictEqual(after.note.dispatches, failed.note.dispatches, '后续 idle 不得翻 done 或改写 error')
+      const rl2 = await handlers['notes-get']({ id: runLogId })
+      assert.strictEqual(rl2.note.body, rl.note.body, '后续 idle 不追加假 📥 回执')
+      await handlers['notes-delete']({ id: c.id })
+    })
+
+    await t('agent/error 后正常 idle/resolved/manual 语义不回归', async () => {
+      const c = await handlers['notes-create']({ title: '错误后正常回执143', body: 'x', kind: 'todo' })
+      const r1 = await handlers['notes-dispatch']({ id: c.id, sessionId: LIVE_SID, sessionName: '开发会话' })
+      fireError(new Error('mock failed')); await flush()
+      const r2 = await handlers['notes-dispatch']({ id: c.id, sessionId: LIVE_SID, sessionName: '开发会话' })
+      fireIdle(); await flush()
+      const g = await handlers['notes-get']({ id: c.id })
+      const oldError = g.note.dispatches.filter(d => d.msgId === r1.dispatch.msgId)[0]
+      const newDone = g.note.dispatches.filter(d => d.msgId === r2.dispatch.msgId)[0]
+      assert(oldError.done === false && oldError.dispatchStatus === 'error', '历史错误不被新 idle 翻 done')
+      assert(newDone.done === true && newDone.dispatchStatus === 'done' && newDone.receipt === 'idle-fast' && !newDone.error, '新一轮正常 idle 仍 done，且不继承 error')
+
+      const cr = await handlers['notes-create']({ title: 'resolved回归143', body: 'x', kind: 'todo' })
+      await handlers['notes-dispatch']({ id: cr.id, sessionId: LIVE_SID, sessionName: '开发会话' })
+      const ur = await handlers['notes-update']({ id: cr.id, status: 'resolved' })
+      const gr = await handlers['notes-get']({ id: cr.id })
+      assert(ur.dispatchClosed === 1 && gr.note.dispatches[0].done === true && gr.note.dispatches[0].receipt === 'resolved', 'resolved 保底语义不回归')
+
+      const cm = await handlers['notes-create']({ title: 'manual回归143', body: 'x', kind: 'todo' })
+      await handlers['notes-dispatch']({ id: cm.id, sessionId: LIVE_SID, sessionName: '开发会话' })
+      await handlers['notes-dispatch-done']({ id: cm.id, dispatchIndex: 0 })
+      const gm = await handlers['notes-get']({ id: cm.id })
+      assert(gm.note.dispatches[0].done === true && gm.note.dispatches[0].dispatchStatus === 'done' && gm.note.dispatches[0].receipt === 'manual', 'manual 闭环语义不回归')
+    })
+
+    await t('agent/error 消息单行截断 + 其它会话与已终态记录不误改', async () => {
+      const c = await handlers['notes-create']({ title: '错误截断143', body: 'x', kind: 'todo' })
+      await handlers['notes-dispatch']({ id: c.id, sessionId: LIVE_SID, sessionName: '开发会话' })
+      const manual = await handlers['notes-create']({ title: '错误隔离manual143', body: 'x', kind: 'todo' })
+      await handlers['notes-dispatch']({ id: manual.id, sessionId: LIVE_SID, sessionName: '开发会话' })
+      await handlers['notes-dispatch-done']({ id: manual.id, dispatchIndex: 0 })
+      const manualBefore = (await handlers['notes-get']({ id: manual.id })).note.dispatches[0]
+      const otherSid = 'session-error-other-143'
+      createdAgents.set(otherSid, { id: otherSid, session: { id: otherSid }, send: () => {} })
+      const other = await handlers['notes-create']({ title: '错误隔离other143', body: 'x', kind: 'todo' })
+      await handlers['notes-dispatch']({ id: other.id, sessionId: otherSid, sessionName: '其它会话' })
+      const raw = new Error('NO_ADAPTER: first line ' + 'x'.repeat(400) + '\nSECRET_BODY_SHOULD_NOT_PROPAGATE')
+      fireError(raw); await flush()
+      createdAgents.delete(otherSid)
+      const g = await handlers['notes-get']({ id: c.id })
+      const d = g.note.dispatches[0]
+      assert(d.dispatchStatus === 'error' && d.error.code === 'NO_ADAPTER', '无 code 时从 NO_ADAPTER 前缀提取机器码')
+      assert(d.error.message.length === 241 && d.error.message.slice(-1) === '…', 'message 截断到 240 字 + 省略号（实得 ' + d.error.message.length + '）')
+      assert(!/[\r\n]/.test(d.error.message) && d.error.message.indexOf('SECRET_BODY_SHOULD_NOT_PROPAGATE') < 0, '多行正文不进入错误观察面')
+      const rl = await handlers['notes-get']({ id: g.note.runLog })
+      assert(rl.note.body.indexOf('SECRET_BODY_SHOULD_NOT_PROPAGATE') < 0 && rl.note.body.indexOf('- ❌ ') >= 0, 'runLog 同样不泄露被截断正文')
+      const manualAfter = (await handlers['notes-get']({ id: manual.id })).note.dispatches[0]
+      assert.deepStrictEqual(manualAfter, manualBefore, '已 manual 终态不被 agent/error 改写')
+      const otherAfter = (await handlers['notes-get']({ id: other.id })).note.dispatches[0]
+      assert(otherAfter.dispatchStatus === 'sent' && otherAfter.done === false && !otherAfter.error, '其它会话开放派发不受本错误影响')
+      const short = await handlers['notes-create']({ title: '错误短首行143', body: 'x', kind: 'todo' })
+      await handlers['notes-dispatch']({ id: short.id, sessionId: LIVE_SID, sessionName: '开发会话' })
+      fireError(new Error('NO_ADAPTER: short\nSECRET_BODY_SHOULD_NOT_PROPAGATE')); await flush()
+      const shortDispatch = (await handlers['notes-get']({ id: short.id })).note.dispatches[0]
+      assert.strictEqual(shortDispatch.error.message, 'NO_ADAPTER: short', '短首行也只保留首行，不把后续正文合并进 message')
+    })
+
+    await t('agent/error 双包静态锚：订阅 + 终态过滤 + 结构化 lastError + ❌ 执行记录', () => {
+      for (const [src, tag] of [[hostSrc, 'host-impl'], [indexSrc, 'index.mjs']]) {
+        assert(src.indexOf("ctx.on('agent/error'") >= 0, tag + ' 订阅 agent/error')
+        assert(src.indexOf('function isDispatchTerminal(d)') >= 0 && src.indexOf('if (isDispatchTerminal(d)) continue') >= 0, tag + ' 自动回执跳过 error 终态')
+        assert(src.indexOf("done: false, dispatchStatus: 'error', receipt: 'error'") >= 0, tag + ' 错误终态 done=false/status=error')
+        assert(src.indexOf('lastError: { at: matched.errorAt, code: info.code, message: info.message, receiptId: receiptId }') >= 0, tag + ' lastError 关联 receiptId')
+        assert(src.indexOf("return '- ❌ '") >= 0 && src.indexOf('DISPATCH_ERROR_MESSAGE_MAX = 240') >= 0, tag + ' ❌ 执行记录 + 240 字截断')
+      }
+    })
+  }
+})
 
 async function main() {
   H.init({ CORE_MODE, CORE, ONLY, ONLY_MODE })
