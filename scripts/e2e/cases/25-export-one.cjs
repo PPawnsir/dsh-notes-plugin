@@ -34,6 +34,30 @@ module.exports = {
     })
 
     try {
+      /* toast 观察竞态修复（task-mxu1uytb）：toast 与 a.click 同步出现、2200ms 自动退场——
+       * 等待必须在点击前登记、与 download/落盘并发跑，否则 dl.path()+读文件可能耗尽 toast 生命期。
+       * 仅观察时序调整：断言语义与提示时长均不变。 */
+      const pollToast = (substr, desc) => {
+        const deadline = Date.now() + 10000
+        const samples = []
+        const t0 = Date.now()
+        const p = (async () => {
+          while (Date.now() < deadline) {
+            try {
+              var snap = await page.evaluate(s => {
+                var el = document.querySelector('#toast')
+                return { show: !!(el && el.classList.contains('show')), txt: el ? el.textContent : null }
+              })
+              if (snap.show && snap.txt && snap.txt.indexOf(substr) >= 0) return snap.txt
+              if (samples.length < 40) samples.push('+' + (Date.now() - t0) + 'ms show=' + snap.show + ' txt=' + JSON.stringify(snap.txt))
+            } catch (e) { samples.push('+' + (Date.now() - t0) + 'ms evalErr=' + (e && e.message)) }
+            await new Promise(r => setTimeout(r, 150))
+          }
+          throw new Error('等待超时：' + desc + ' — toast 采样[' + samples.length + ']: ' + samples.slice(-8).join(' ; '))
+        })()
+        p.catch(() => {})   /* 未 await 前不产生 unhandled rejection */
+        return p
+      }
       await page.goto(base + '/', { waitUntil: 'load' })
       await page.waitForSelector('#tree', { timeout: 15000 })
       await H.step(page, '25-export-one', async () => {
@@ -51,6 +75,7 @@ module.exports = {
 
         /* ② 点击导出 → 真实下载事件：文件名清洗（/ : → -）+ 正文原样落盘 */
         rpcLog.length = 0
+        const toastWarnP = pollToast('正文含本地图片引用未内联', '图片未内联警告 toast 可见')
         const dl1 = await Promise.all([
           page.waitForEvent('download', { timeout: 10000 }),
           page.click('#edMeta #mExport'),
@@ -61,11 +86,8 @@ module.exports = {
         H.t('落盘正文原样（零 front-matter/零擅加 H1/字节相等）', c1 === imgBody, () => '实得长度 ' + c1.length + '（期望 ' + imgBody.length + '）')
         H.t('导出全程零 /dsh-notes POST（纯前端 Blob，零新 RPC 红线）', rpcLog.length === 0, () => '实得 ' + rpcLog.join(','))
 
-        /* ③ 含图 toast 两态之「有」：已导出 → 未内联警告（后者覆盖前者，可见态为警告） */
-        await H.waitFor(page, '图片未内联警告 toast 可见', async () => page.evaluate(() => {
-          var el = document.querySelector('#toast.show')
-          return el && el.textContent.indexOf('正文含本地图片引用未内联') >= 0
-        }))
+        /* ③ 含图 toast 两态之「有」：已导出 → 未内联警告（点击前已并发登记，此处收束） */
+        await toastWarnP
         H.t('含图导出后提示「未内联，内联分享走设置→导出单文件」', true)
 
         /* ④ 纯文本笔记：仅「已导出」toast，零警告 */
@@ -74,6 +96,7 @@ module.exports = {
           var el = document.querySelector('#edTitle')
           return el && el.textContent === 'e2e 导出纯文本'
         }))
+        const toastP = pollToast('已导出 e2e 导出纯文本.md', '已导出 toast 可见')
         const dl2 = await Promise.all([
           page.waitForEvent('download', { timeout: 10000 }),
           page.click('#edMeta #mExport'),
@@ -81,11 +104,7 @@ module.exports = {
         H.t('纯文本笔记下载文件名（e2e 导出纯文本.md）', dl2.suggestedFilename() === 'e2e 导出纯文本.md', () => '实得「' + dl2.suggestedFilename() + '」')
         const p2 = await dl2.path()
         H.t('纯文本落盘正文原样', p2 ? fs.readFileSync(p2, 'utf8') === '没有图片引用的正文。' : false)
-        await H.waitFor(page, '已导出 toast 可见', async () => page.evaluate(() => {
-          var el = document.querySelector('#toast.show')
-          return el && el.textContent.indexOf('已导出 e2e 导出纯文本.md') >= 0
-        }))
-        const toastTxt = await page.evaluate(() => { var el = document.querySelector('#toast.show'); return el ? el.textContent : '' })
+        const toastTxt = await toastP   /* 观察窗口内捕获的 toast 全文（并发登记，杜绝落盘耗时耗尽 2200ms 生命期） */
         H.t('纯文本导出零图片警告（toast 仅已导出）', toastTxt.indexOf('未内联') < 0, () => '实得「' + toastTxt + '」')
 
         H.t('无 console error / pageerror', page.__consoleErrors.length === 0, () => page.__consoleErrors.slice(0, 3).join(' | '))

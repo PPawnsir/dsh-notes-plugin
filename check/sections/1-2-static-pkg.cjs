@@ -71,12 +71,15 @@ module.exports = {
     const { concatHostDist } = require(path.join(DIR, 'scripts', 'concat-host.cjs'))
     assert.strictEqual(concatHostDist(), indexSrc.replace(/\r\n/g, '\n'), 'index.mjs 与 src/host/** 拼接产物不一致（改 src/host/** 后需跑 node scripts/build-dist.cjs）')
   })
-  await t('发布包 peerDependencies 显式枚举当前实测宿主预发布版（0.2.1-rc.5）', () => {
-    // 0.6.2 notes-067 / 0.6.3 rc.3 / 0.6.4 rc.5 跟进：semver 预发布不命中宽区间（^0.2.0 不含 0.2.1-rc.x）——宿主每出一个新 rc 都须显式枚举进声明，
+  await t('发布包 peerDependencies 显式枚举当前实测宿主预发布版（0.3.0-rc.4）', () => {
+    // 0.6.2 notes-067 / 0.6.3 rc.3 / 0.6.4 rc.5 跟进 / 0.6.11 DSH 0.3.0-rc.4 跟进：semver 预发布不命中宽区间（^0.2.0 不含 0.2.1-rc.x、^0.3.0 不含 0.3.0-rc.x）——宿主每出一个新 rc 都须显式枚举进声明，
     // 本锚是让「下次宿主 rc 出来时忘补声明」在 check 阶段就红。README 版本适配节政策条同源（0.2.4 起）。
     const pkg = JSON.parse(fsNative.readFileSync(path.join(DIR, 'packages', 'dsh-notes-plugin', 'package.json'), 'utf8'))
     const peer = (pkg.peerDependencies || {})['@deepseek-ai/dsh'] || ''
-    assert(peer.indexOf('0.2.1-rc.5') >= 0, 'peer @deepseek-ai/dsh 须显式枚举 0.2.1-rc.5（实得：' + peer + '）')
+    assert(peer.indexOf('0.2.1-rc.5') >= 0, 'peer @deepseek-ai/dsh 须保留历史枚举 0.2.1-rc.5（实得：' + peer + '）')
+    assert(peer.indexOf('^0.3.0-rc.4') >= 0, 'peer @deepseek-ai/dsh 须显式枚举当前实测宿主 ^0.3.0-rc.4（实得：' + peer + '）')
+    const bareWide = peer.match(/\^0\.3\.0(?![.\d-])/) // 裸 ^0.3.0 不含当前 rc.4，不能替代带预发布下界的声明；0.4 仍不在适配范围内
+    assert(!bareWide, '须使用 ^0.3.0-rc.4，不得写成不覆盖当前 rc.4 的裸 ^0.3.0（实得：' + peer + '）')
   })
   }
 }
